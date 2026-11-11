@@ -6,6 +6,17 @@
 
 🚧 **Project status — Planning and design**
 
+## 🧰 Planned Tech Stack
+
+[![Language: C](https://img.shields.io/badge/Language-C-A8B9CC?logo=c&logoColor=white)](https://www.open-std.org/jtc1/sc22/wg14/)
+[![Platform: Linux](https://img.shields.io/badge/Platform-Linux-FCC624?logo=linux&logoColor=black)](https://www.kernel.org/)
+[![Threads: POSIX](https://img.shields.io/badge/Threads-POSIX%20threads-007396)](https://pubs.opengroup.org/onlinepubs/9799919799/)
+[![IPC: Pipes](https://img.shields.io/badge/IPC-Pipes-7C3AED)](https://pubs.opengroup.org/onlinepubs/9799919799/)
+[![Scheduling: FCFS](https://img.shields.io/badge/Scheduling-FCFS-2563EB)](#operating-systems-concepts)
+[![Interface: CLI](https://img.shields.io/badge/Interface-CLI-475569)](#planned-features)
+[![Memory: Dynamic](https://img.shields.io/badge/Memory-Dynamic%20allocation-DB2777)](#operating-systems-concepts)
+[![Storage: Files](https://img.shields.io/badge/Storage-Files-16A34A)](#operating-systems-concepts)
+
 ## 💡 About Alana
 
 Alana is a task management application that will accept Linux programs and their arguments, place them in a shared queue, and run them in real child processes. Users will be able to follow each task from submission to completion and review its output and execution statistics.
@@ -93,3 +104,21 @@ Each task record will include submission, launch, and completion timestamps.
 - A terminal for submitting tasks and reviewing their status.
 
 Build and run instructions will be added with the first working prototype.
+
+## 🎓 Project Information
+
+| | |
+| --- | --- |
+| **Category** | Mini OS Task Manager |
+| **Course** | CSE233 — Operating Systems |
+| **University** | Galala University |
+| **Instructor** | Dr. Amr Hefny Muhammad |
+| **Team** | 12 |
+
+## 👥 Contributors
+
+- Youssef Taha
+- Kevin Harvey
+- Omar Darwish
+- Manar Mahmoud
+- Mai Nabih
