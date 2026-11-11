@@ -14,14 +14,12 @@
 [![IPC: Pipes](https://img.shields.io/badge/IPC-Pipes-7C3AED)](https://pubs.opengroup.org/onlinepubs/9799919799/)
 [![Scheduling: FCFS](https://img.shields.io/badge/Scheduling-FCFS-2563EB)](#operating-systems-concepts)
 [![Interface: CLI](https://img.shields.io/badge/Interface-CLI-475569)](#planned-features)
-[![Memory: Dynamic](https://img.shields.io/badge/Memory-Dynamic%20allocation-DB2777)](#operating-systems-concepts)
-[![Storage: Files](https://img.shields.io/badge/Storage-Files-16A34A)](#operating-systems-concepts)
 
 ## 💡 About Alana
 
 Alana is a task management application that will accept Linux programs and their arguments, place them in a shared queue, and run them in real child processes. Users will be able to follow each task from submission to completion and review its output and execution statistics.
 
-We chose the name **Alana** for its association with “little rock,” a fitting name for a small task manager built on solid fundamentals.
+We chose the name **Alana** for its association with “Little Rock” a fitting name for a small task manager built on solid fundamentals.
 
 ## ✨ Planned Features
 
