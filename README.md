@@ -93,21 +93,3 @@ Each task record will include submission, launch, and completion timestamps.
 - A terminal for submitting tasks and reviewing their status.
 
 Build and run instructions will be added with the first working prototype.
-
-## 🎓 Project Information
-
-| | |
-| --- | --- |
-| **Category** | Mini OS Task Manager |
-| **Course** | CSE233 — Operating Systems |
-| **University** | Galala University |
-| **Instructor** | Dr. Amr Hefny Muhammad |
-| **Team** | 12 |
-
-## 👥 Contributors
-
-- Youssef Taha
-- Kevin Harvey
-- Omar Darwish
-- Manar Mahmoud
-- Mai Nabih
