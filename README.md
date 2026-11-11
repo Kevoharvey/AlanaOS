@@ -4,7 +4,9 @@
 
 **C · Linux · POSIX · Command-line application**
 
-🚧 **Project status — Planning and design**
+🚧 **Project status**
+![Status: In Progress](https://img.shields.io/badge/Status-In%20Progress-yellow)
+
 
 ## 🧰 Planned Tech Stack
 
