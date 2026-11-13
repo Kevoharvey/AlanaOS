@@ -2,8 +2,6 @@
 
 ### A small Linux task manager built on solid fundamentals.
 
-**C · Linux · POSIX · Command-line application**
-
 🚧 **Project status**
 
 ![Status: In Progress](https://img.shields.io/badge/Status-In%20Progress-yellow)
