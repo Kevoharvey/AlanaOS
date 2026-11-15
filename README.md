@@ -123,21 +123,3 @@ To try other programs, edit the `tasks` array in `main.c`. End each argument
 list with `NULL`, and update `NUM_TASKS` if you change the number of tasks.
 Each task currently has room for four entries, including the final `NULL`.
 The queue, worker threads, pipes, and saved reports are still planned.
-
-## 🎓 Project Information
-
-| | |
-| --- | --- |
-| **Category** | Mini OS Task Manager |
-| **Course** | CSE233 — Operating Systems |
-| **University** | Galala University |
-| **Instructor** | Dr. Amr Hefny Muhammad |
-| **Team** | 12 |
-
-## 👥 Contributors
-
-- Youssef Taha
-- Kevin Harvey
-- Omar Darwish
-- Manar Mahmoud
-- Mai Nabih
