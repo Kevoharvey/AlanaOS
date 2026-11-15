@@ -1,45 +1,34 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include <stdio.h>
-#include <stdlib.h>
 #include <unistd.h>
-#include <sys/types.h>
 
-int main() {
+#include "process_execution.h"
 
-    pid_t pid;
+pid_t execute_task(int task_id, char *args[]) {
 
-    printf("Parent Process Started\n");
+    // Flush parent output before fork copies the output buffer.
+    fflush(stdout);
 
-
-    pid = fork();
+    pid_t pid = fork();
 
     if (pid < 0) {
-        perror("Fork failed");
-        return 1;
+        perror("[ERROR] Fork failed");
+        return -1;
     }
 
-    else if (pid == 0) {
-
-        printf("Child Process Created\n");
-        printf("Child PID: %d\n", getpid());
-
-        char *args[] = {
-            "echo",
-            "Task is executing successfully!",
-            NULL
-        };
+    if (pid == 0) {
+        printf("[STARTED] Task %d | PID: %ld\n",
+               task_id, (long) getpid());
+        fflush(stdout);
 
         execvp(args[0], args);
 
-        perror("execvp failed");
-        exit(1);
+        // execvp only returns if the program could not be started.
+        perror("[ERROR] execvp failed");
+        _exit(127);
     }
 
-    else {
-
-        printf("Child process created successfully.\n");
-        printf("Child PID: %d\n", pid);
-    }
-
-    return 0;
+    // The parent gives the PID to main so it can monitor the child.
+    return pid;
 }
-

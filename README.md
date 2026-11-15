@@ -102,7 +102,27 @@ Each task record will include submission, launch, and completion timestamps.
 - A C compiler and POSIX thread support.
 - A terminal for submitting tasks and reviewing their status.
 
-Build and run instructions will be added with the first working prototype.
+Build both C files into one program:
+
+```sh
+cc -std=c11 -Wall -Wextra -Wpedantic main.c process_execution.c -o alana
+./alana
+```
+
+`main.c` starts and monitors the tasks. `process_execution.c` creates each
+child process and runs its program using `execvp()`. `process_execution.h`
+connects the two files.
+
+The current prototype runs three example tasks: one succeeds, one exits with
+code 1, and one ends with SIGTERM. The final report should show three finished
+tasks: one successful, one failed, and one terminated. The program returns 1
+because the examples deliberately include failures; it returns 0 when all
+tasks succeed. A program that cannot be started is reported with exit code 127.
+
+To try other programs, edit the `tasks` array in `main.c`. End each argument
+list with `NULL`, and update `NUM_TASKS` if you change the number of tasks.
+Each task currently has room for four entries, including the final `NULL`.
+The queue, worker threads, pipes, and saved reports are still planned.
 
 ## 🎓 Project Information
 
