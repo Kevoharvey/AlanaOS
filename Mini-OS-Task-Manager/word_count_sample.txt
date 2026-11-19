@@ -1,0 +1,2 @@
+Operating systems create and manage processes.
+Each independent task runs in a child process.
