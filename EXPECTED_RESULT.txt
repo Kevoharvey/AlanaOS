@@ -1,0 +1,14 @@
+Mini OS parent process started. PID: 4200
+
+=== Mini OS Independent Task Demo ===
+1. Calculate sum from 1 to N
+2. Calculate factorial
+3. Count words in a text file
+0. Exit
+Choose an option: 1
+Enter a positive N: 100
+Parent 4200 created child 4201 for task 1 (SUM).
+Child 4201 started task 1 (SUM). Parent PID: 4200
+Child 4201: sum from 1 to 100 = 5050
+
+PID values and the order of parent/child messages may differ on each run.
