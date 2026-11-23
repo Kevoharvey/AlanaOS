@@ -1,13 +1,3 @@
-/*
- * File: phase1_child_process_tasks.c
- * Project: Mini OS Task Manager
- * Phase: Phase 1 - Processes and System Calls
- * Task: Create child processes to execute independent tasks
- *
- * The parent displays a menu and creates one child process for every selected
- * task. The child independently performs Sum, Factorial, or Word Count.
- */
-
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
@@ -34,6 +24,20 @@ typedef struct {
     long number;
     char file_path[FILE_PATH_LENGTH];
 } TaskRequest;
+
+typedef enum {
+    TASK_RUNNING,
+    TASK_COMPLETED,
+    TASK_FAILED,
+    TASK_TERMINATED,
+    TASK_WAIT_ERROR
+} TaskStatus;
+
+typedef struct {
+    int id;
+    pid_t pid;
+    TaskStatus status;
+} TaskProcess;
 
 static const char *task_type_name(TaskType type)
 {
@@ -201,15 +205,42 @@ static pid_t create_child_for_task(const TaskRequest *task)
     return child_pid;
 }
 
-static void wait_for_children(const pid_t child_pids[], size_t child_count)
+static void monitor_children(TaskProcess children[], size_t child_count, int options)
 {
     for (size_t index = 0; index < child_count; ++index) {
-        int status = 0;
+        TaskProcess *child = &children[index];
 
-        while (waitpid(child_pids[index], &status, 0) < 0) {
-            if (errno != EINTR) {
-                perror("waitpid");
+        while (child->status == TASK_RUNNING) {
+            int status;
+            pid_t result = waitpid(child->pid, &status, options);
+
+            if (result == 0) {
                 break;
+            }
+
+            if (result == -1) {
+                if (errno == EINTR) {
+                    continue;
+                }
+
+                perror("waitpid");
+                child->status = TASK_WAIT_ERROR;
+            } else if (WIFEXITED(status)) {
+                int exit_code = WEXITSTATUS(status);
+
+                if (exit_code == 0) {
+                    child->status = TASK_COMPLETED;
+                    printf("[COMPLETED] Task %d | PID: %ld | Exit Code: %d\n",
+                           child->id, (long)child->pid, exit_code);
+                } else {
+                    child->status = TASK_FAILED;
+                    printf("[FAILED] Task %d | PID: %ld | Exit Code: %d\n",
+                           child->id, (long)child->pid, exit_code);
+                }
+            } else if (WIFSIGNALED(status)) {
+                child->status = TASK_TERMINATED;
+                printf("[TERMINATED] Task %d | PID: %ld | Signal: %d\n",
+                       child->id, (long)child->pid, WTERMSIG(status));
             }
         }
     }
@@ -226,7 +257,7 @@ static void print_menu(void)
 
 int main(void)
 {
-    pid_t child_pids[MAX_CHILDREN];
+    TaskProcess children[MAX_CHILDREN];
     size_t child_count = 0;
     int next_task_id = 1;
 
@@ -236,6 +267,7 @@ int main(void)
         TaskRequest task = {0};
         long menu_choice = 0;
 
+        monitor_children(children, child_count, WNOHANG);
         print_menu();
         int choice_result = read_long("Choose an option: ", &menu_choice);
 
@@ -279,13 +311,21 @@ int main(void)
 
         pid_t child_pid = create_child_for_task(&task);
         if (child_pid > 0) {
-            child_pids[child_count++] = child_pid;
+            children[child_count++] = (TaskProcess){task.id, child_pid, TASK_RUNNING};
             ++next_task_id;
         }
     }
 
-    printf("Parent is waiting for %zu child process(es).\n", child_count);
-    wait_for_children(child_pids, child_count);
+    puts("Parent is collecting any remaining child processes.");
+    monitor_children(children, child_count, 0);
+
+    for (size_t index = 0; index < child_count; ++index) {
+        if (children[index].status == TASK_WAIT_ERROR) {
+            puts("Some child processes could not be monitored.");
+            return EXIT_FAILURE;
+        }
+    }
+
     puts("All child processes have finished.");
     return EXIT_SUCCESS;
 }

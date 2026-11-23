@@ -11,5 +11,15 @@ Parent 4200 created child 4201 for task 1 (SUM).
 Child 4201 started task 1 (SUM). Parent PID: 4200
 Child 4201: sum from 1 to 100 = 5050
 
+=== Mini OS Independent Task Demo ===
+1. Calculate sum from 1 to N
+2. Calculate factorial
+3. Count words in a text file
+0. Exit
+Choose an option: 0
+Parent is collecting any remaining child processes.
+[COMPLETED] Task 1 | PID: 4201 | Exit Code: 0
+All child processes have finished.
+
 Note: PID values and the order of parent/child messages may differ because the
 processes run independently.

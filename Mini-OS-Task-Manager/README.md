@@ -1,17 +1,17 @@
 # Mini OS Task Manager
 
-## Phase 1 - Child Processes and Independent Tasks
+## Child Processes and Independent Tasks
 
-This phase demonstrates how the Mini OS creates a separate child process for every submitted task. The user selects a task from a menu, the parent process creates a child using `fork()`, and the child executes the selected task independently. The parent remains available to accept more tasks.
+This program demonstrates how the Mini OS creates a separate child process for every submitted task. The user selects a task from a menu, the parent process creates a child using `fork()`, and the child executes the selected task independently. The parent remains available to accept more tasks.
 
 ## Repository files
 
 | File | Purpose |
 |---|---|
-| `phase1_child_process_tasks.c` | The main Phase 1 C program. It displays the task menu, reads the user input, creates a child process for each task, executes the selected task, and waits for the children before exiting. |
+| `child_process_tasks.c` | The main C program. It displays the task menu, reads the user input, creates a child process for each task, executes the selected task, and waits for the children before exiting. |
 | `word_count_sample.txt` | A small input file used to test the Word Count task. Enter this filename when selecting option 3. |
-| `phase1_expected_output.txt` | An example of the terminal output after running a Sum task. PID values and message order may change between runs. |
-| `README.md` | Explains the Phase 1 requirement, the purpose of every file, and how to compile and run the program. |
+| `expected_output.txt` | An example of the terminal output after running a Sum task. PID values and message order may change between runs. |
+| `README.md` | Explains the task requirements, the purpose of every file, and how to compile and run the program. |
 
 ## Available tasks
 
@@ -24,13 +24,13 @@ Each selected task runs inside its own child process.
 ## Compile on Linux
 
 ```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic phase1_child_process_tasks.c -o phase1_tasks
+gcc -std=c11 -Wall -Wextra -Wpedantic child_process_tasks.c -o child_process_tasks
 ```
 
 ## Run
 
 ```bash
-./phase1_tasks
+./child_process_tasks
 ```
 
 For the Word Count task, use:
@@ -41,4 +41,4 @@ word_count_sample.txt
 
 ## Current scope
 
-This submission covers the first Phase 1 requirement: **creating child processes to execute independent tasks**. Full task-status monitoring, task queues, worker assignment, statistics, and completion reports will be added in the following project parts.
+The parent stores a task ID, PID, and execution status for each child. It checks for finished children with `waitpid()` between menu prompts and waits for any remaining children on exit. The terminal reports each task's exit code or the signal that terminated it.
