@@ -10,36 +10,32 @@
 
 #define NUM_TASKS 3
 
-typedef enum {
-    TASK_RUNNING,
-    TASK_COMPLETED,
-    TASK_FAILED,
-    TASK_TERMINATED,
-    TASK_WAIT_ERROR
-} TaskStatus;
-
-typedef struct {
-    pid_t pid;
-    TaskStatus status;
-} TaskProcess;
-
 int main(void) {
+
+    // Each task contains a program, its arguments, and a final NULL.
     char *tasks[NUM_TASKS][4] = {
         {"echo", "Task is executing successfully!", NULL},
         {"sh", "-c", "exit 1", NULL},
         {"sh", "-c", "kill -TERM $$", NULL}
     };
 
-    TaskProcess processes[NUM_TASKS];
+    pid_t pids[NUM_TASKS];
+    int completed[NUM_TASKS] = {0};
     int started = 0;
+    int finished = 0;
+    int successful = 0;
+    int failed = 0;
+    int terminated = 0;
     int errors = 0;
 
+    // Keep log messages visible even when output is redirected.
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     printf("========================================\n");
     printf("          MINI OS TASK MANAGER\n");
     printf("========================================\n");
 
+    // STEP 1: CREATE CHILD PROCESSES
     printf("\n[INFO] Creating child processes...\n\n");
 
     for (int i = 0; i < NUM_TASKS; i++) {
@@ -50,56 +46,60 @@ int main(void) {
             break;
         }
 
-        processes[i] = (TaskProcess){pid, TASK_RUNNING};
+        pids[i] = pid;
         started++;
     }
 
+    // STEP 2: MONITOR CHILD PROCESSES
+    // Even if a fork failed, collect every child already started.
     int remaining = started;
 
     printf("\n[MONITOR] Parent is monitoring all processes...\n\n");
 
     while (remaining > 0) {
         for (int i = 0; i < started; i++) {
-            TaskProcess *process = &processes[i];
-            if (process->status != TASK_RUNNING) {
+            if (completed[i] != 0) {
                 continue;
             }
 
             int status;
-            pid_t result = waitpid(process->pid, &status, WNOHANG);
+            pid_t result = waitpid(pids[i], &status, WNOHANG);
 
-            if (result == 0) {
-                continue;
+            if (result > 0) {
+                completed[i] = 1;
+                remaining--;
+                finished++;
+
+                if (WIFEXITED(status)) {
+                    int exit_code = WEXITSTATUS(status);
+
+                    if (exit_code == 0) {
+                        successful++;
+                        printf("[COMPLETED] PID: %ld | Exit Code: %d\n",
+                               (long) result, exit_code);
+                    }
+                    else {
+                        failed++;
+                        printf("[FAILED] PID: %ld | Exit Code: %d\n",
+                               (long) result, exit_code);
+                    }
+                }
+                else if (WIFSIGNALED(status)) {
+                    terminated++;
+                    printf("[TERMINATED] PID: %ld | Signal: %d\n",
+                           (long) result, WTERMSIG(status));
+                }
             }
-
-            if (result == -1) {
+            else if (result == -1) {
                 if (errno == EINTR) {
                     continue;
                 }
 
                 perror("[ERROR] waitpid failed");
-                process->status = TASK_WAIT_ERROR;
-            } else if (WIFEXITED(status)) {
-                int exit_code = WEXITSTATUS(status);
-
-                if (exit_code == 0) {
-                    process->status = TASK_COMPLETED;
-                    printf("[COMPLETED] PID: %ld | Exit Code: %d\n",
-                           (long) process->pid, exit_code);
-                } else {
-                    process->status = TASK_FAILED;
-                    printf("[FAILED] PID: %ld | Exit Code: %d\n",
-                           (long) process->pid, exit_code);
-                }
-            } else if (WIFSIGNALED(status)) {
-                process->status = TASK_TERMINATED;
-                printf("[TERMINATED] PID: %ld | Signal: %d\n",
-                       (long) process->pid, WTERMSIG(status));
-            } else {
-                continue;
+                completed[i] = 1;
+                remaining--;
+                errors++;
             }
-
-            remaining--;
         }
 
         if (remaining > 0) {
@@ -108,35 +108,13 @@ int main(void) {
         }
     }
 
-    int successful = 0;
-    int failed = 0;
-    int terminated = 0;
-
-    for (int i = 0; i < started; i++) {
-        switch (processes[i].status) {
-        case TASK_COMPLETED:
-            successful++;
-            break;
-        case TASK_FAILED:
-            failed++;
-            break;
-        case TASK_TERMINATED:
-            terminated++;
-            break;
-        case TASK_WAIT_ERROR:
-            errors++;
-            break;
-        case TASK_RUNNING:
-            break;
-        }
-    }
-
+    // STEP 3: FINAL REPORT
     printf("\n========================================\n");
     printf("             FINAL REPORT\n");
     printf("========================================\n");
     printf("Total Tasks       : %d\n", NUM_TASKS);
     printf("Started Tasks     : %d\n", started);
-    printf("Finished Tasks    : %d\n", successful + failed + terminated);
+    printf("Finished Tasks    : %d\n", finished);
     printf("Successful Tasks  : %d\n", successful);
     printf("Failed Tasks      : %d\n", failed);
     printf("Terminated Tasks  : %d\n", terminated);

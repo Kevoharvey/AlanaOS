@@ -41,4 +41,4 @@ word_count_sample.txt
 
 ## Current scope
 
-The parent stores a task ID, PID, and execution status for each child. It checks for finished children with `waitpid()` between menu prompts and waits for any remaining children on exit. The terminal reports each task's exit code or the signal that terminated it.
+This submission covers **creating child processes to execute independent tasks**. Full task-status monitoring, task queues, worker assignment, statistics, and completion reports will be added in the following project parts.
