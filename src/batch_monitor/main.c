@@ -6,7 +6,7 @@
 #include <errno.h>
 #include <time.h>
 
-#include "process_execution.h"
+#include "../../include/process_execution.h"
 
 #define NUM_TASKS 3
 
@@ -32,7 +32,7 @@ int main(void) {
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     printf("========================================\n");
-    printf("          MINI OS TASK MANAGER\n");
+    printf("          Alana\n");
     printf("========================================\n");
 
     // STEP 1: CREATE CHILD PROCESSES

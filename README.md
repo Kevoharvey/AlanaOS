@@ -9,13 +9,13 @@ The repository contains two runnable programs. The **batch task monitor** launch
 | File | What it does |
 | --- | --- |
 | [`README.md`](README.md) | Provides the project overview, file guide, and instructions for running both programs. |
-| [`main.c`](main.c) | Defines the batch tasks, tracks child process IDs (PIDs), checks which children have finished, and prints the final report. |
-| [`process_execution.c`](process_execution.c) | Implements `execute_task()`. It creates a child with `fork()` and runs the requested command in the child with `execvp()`. The parent receives the child PID. |
+| [`src/batch_monitor/main.c`](src/batch_monitor/main.c) | Defines the batch tasks, tracks child process IDs (PIDs), checks which children have finished, and prints the final report. |
+| [`src/batch_monitor/process_execution.c`](src/batch_monitor/process_execution.c) | Implements `execute_task()`. It creates a child with `fork()` and runs the requested command in the child with `execvp()`. The parent receives the child PID. |
 | [`include/process_execution.h`](include/process_execution.h) | Declares `execute_task()` so `main.c` can call it. |
-| [`Mini-OS-Task-Manager/child_process_tasks.c`](Mini-OS-Task-Manager/child_process_tasks.c) | Implements the interactive menu, input handling, child process creation, and the sum, factorial, and word-count tasks. |
-| [`Mini-OS-Task-Manager/word_count_sample.txt`](Mini-OS-Task-Manager/word_count_sample.txt) | Provides a 14-word sample for testing the word-count task. |
-| [`Mini-OS-Task-Manager/expected_output.txt`](Mini-OS-Task-Manager/expected_output.txt) | Shows an example run of the sum task using `N = 100`. Process IDs and the order of parent and child messages can vary. |
-| [`Mini-OS-Task-Manager/README.md`](Mini-OS-Task-Manager/README.md) | Documents the interactive demo and its sample files. |
+| [`src/interactive_demo/child_process_tasks.c`](src/interactive_demo/child_process_tasks.c) | Implements the interactive menu, input handling, child process creation, and the sum, factorial, and word-count tasks. |
+| [`data/word_count_sample.txt`](data/word_count_sample.txt) | Provides a 14-word sample for testing the word-count task. |
+| [`docs/expected_output.txt`](docs/expected_output.txt) | Shows an example run of the sum task using `N = 100`. Process IDs and the order of parent and child messages can vary. |
+| [`docs/interactive_demo.md`](docs/interactive_demo.md) | Documents the interactive demo and its sample files. |
 
 ## Build and run
 
@@ -24,7 +24,7 @@ Use a C11 compiler such as GCC or Clang on Linux or macOS. Start each set of com
 ### Batch task monitor
 
 ```bash
-cc -std=c11 -Wall -Wextra -Wpedantic -Iinclude main.c process_execution.c -o alanaos
+cc -std=c11 -Wall -Wextra -Wpedantic src/batch_monitor/main.c src/batch_monitor/process_execution.c -o alanaos
 ./alanaos
 ```
 
@@ -33,8 +33,7 @@ The parent starts three commands and checks each child with `waitpid()` and `WNO
 ### Interactive task demo
 
 ```bash
-cd Mini-OS-Task-Manager
-cc -std=c11 -Wall -Wextra -Wpedantic child_process_tasks.c -o child_process_tasks
+cc -std=c11 -Wall -Wextra -Wpedantic src/interactive_demo/child_process_tasks.c -o child_process_tasks
 ./child_process_tasks
 ```
 
@@ -42,7 +41,7 @@ cc -std=c11 -Wall -Wextra -Wpedantic child_process_tasks.c -o child_process_task
 | --- | --- | --- |
 | `1` | Sum the integers from `1` to a positive `N` | `100` gives `5050` |
 | `2` | Calculate the factorial of an integer from `0` to `20` | `5` gives `120` |
-| `3` | Count the words in a text file | `word_count_sample.txt` gives `14` |
+| `3` | Count the words in a text file | `data/word_count_sample.txt` gives `14` |
 | `0` | Exit the menu | The parent waits for all submitted children before exiting |
 
 Each task runs in its own child process, so the parent can accept another task while earlier tasks are still running. The child prints its result to the terminal. [Linux manual for `fork()`](https://man7.org/linux/man-pages/man2/fork.2.html)

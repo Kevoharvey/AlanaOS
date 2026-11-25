@@ -8,10 +8,10 @@ This program demonstrates how the Mini OS creates a separate child process for e
 
 | File | Purpose |
 |---|---|
-| `child_process_tasks.c` | The main C program. It displays the task menu, reads the user input, creates a child process for each task, executes the selected task, and waits for the children before exiting. |
-| `word_count_sample.txt` | A small input file used to test the Word Count task. Enter this filename when selecting option 3. |
-| `expected_output.txt` | An example of the terminal output after running a Sum task. PID values and message order may change between runs. |
-| `README.md` | Explains the task requirements, the purpose of every file, and how to compile and run the program. |
+| `src/interactive_demo/child_process_tasks.c` | The main C program. It displays the task menu, reads the user input, creates a child process for each task, executes the selected task, and waits for the children before exiting. |
+| `data/word_count_sample.txt` | A small input file used to test the Word Count task. Enter this path when selecting option 3. |
+| `docs/expected_output.txt` | An example of the terminal output after running a Sum task. PID values and message order may change between runs. |
+| `docs/interactive_demo.md` | Explains the task requirements, the purpose of every file, and how to compile and run the program. |
 
 ## Available tasks
 
@@ -23,8 +23,10 @@ Each selected task runs inside its own child process.
 
 ## Compile on Linux
 
+Run these commands from the repository root.
+
 ```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic child_process_tasks.c -o child_process_tasks
+gcc -std=c11 -Wall -Wextra -Wpedantic src/interactive_demo/child_process_tasks.c -o child_process_tasks
 ```
 
 ## Run
@@ -36,7 +38,7 @@ gcc -std=c11 -Wall -Wextra -Wpedantic child_process_tasks.c -o child_process_tas
 For the Word Count task, use:
 
 ```text
-word_count_sample.txt
+data/word_count_sample.txt
 ```
 
 ## Current scope
