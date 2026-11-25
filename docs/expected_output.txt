@@ -9,6 +9,9 @@ Mini OS parent process started. PID: 4200 | Parent PID (shell): 4180
 Choose an option: 1
 Enter a positive N: 100
 Parent 4200 created child 4201 for task 1 (SUM).
+Child 4201 started task 1 (SUM). Parent PID: 4200
+Child 4201: sum from 1 to 100 = 5050
+Parent 4200 collected child 4201 (task 1, SUM): COMPLETED, exit code 0.
 
 === Mini OS Independent Task Demo ===
 1. Calculate sum from 1 to N
@@ -16,10 +19,7 @@ Parent 4200 created child 4201 for task 1 (SUM).
 3. Count words in a text file
 4. Show process list (runs 'ps' with execvp)
 0. Exit
-Choose an option: Child 4201 started task 1 (SUM). Parent PID: 4200
-Child 4201: sum from 1 to 100 = 5050
-4
-Parent 4200 collected child 4201 (task 1, SUM): COMPLETED, exit code 0.
+Choose an option: 4
 Parent 4200 created child 4202 for task 2 (PROCESS_LIST).
 Child 4202 started task 2 (PROCESS_LIST). Parent PID: 4200
 Child 4202: replacing itself with 'ps' using execvp().
@@ -42,6 +42,10 @@ All child processes have finished and been collected.
 Notes:
 - PID values and the order of parent/child messages may differ because the
   processes run independently.
+- After creating a child, the parent pauses for 0.1 seconds. A quick task like
+  this sum finishes in that time, so its result and its "collected" line print
+  before the menu returns. A long task (for example N = 2000000000) keeps
+  running in the background and is collected on a later menu round.
 - The sum child (4201) was collected with waitpid() before 'ps' ran, so it does
   not appear in the table and no process has state Z (zombie).
 - On Linux, ps shortens the command name to 15 characters (child_process_t).

@@ -254,7 +254,11 @@ Task 2 | PID 1602 | Failed (exit code 1)
 ### Interactive Menu (Process List)
 
 ```text
+Parent 4200 created child 4201 for task 1 (SUM).
+Child 4201 started task 1 (SUM). Parent PID: 4200
+Child 4201: sum from 1 to 100 = 5050
 Parent 4200 collected child 4201 (task 1, SUM): COMPLETED, exit code 0.
+...
 Parent 4200 created child 4202 for task 2 (PROCESS_LIST).
 Child 4202 started task 2 (PROCESS_LIST). Parent PID: 4200
 Child 4202: replacing itself with 'ps' using execvp().

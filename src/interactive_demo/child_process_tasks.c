@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAX_CHILDREN 64
@@ -432,6 +433,11 @@ int main(void)
         if (child_pid > 0) {
             children[child_count++] = (ChildRecord){child_pid, task.id, task.type};
             ++next_task_id;
+
+            /* Give a quick task a moment to finish so its output and its
+             * collection appear before the menu. Long tasks keep running. */
+            struct timespec pause = {0, 100000000};
+            nanosleep(&pause, NULL);
         }
     }
 

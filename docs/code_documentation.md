@@ -398,7 +398,7 @@ A menu program. Each chosen task runs in a new child process. The parent collect
 ```
 
 Describes the file and its purpose.
-### Headers and limits (lines 14–28)
+### Headers and limits (lines 14–29)
 
 ```c
 #define _POSIX_C_SOURCE 200809L
@@ -411,6 +411,7 @@ Describes the file and its purpose.
 #include <string.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAX_CHILDREN 64
@@ -419,11 +420,11 @@ Describes the file and its purpose.
 ```
 
 - `_POSIX_C_SOURCE` makes POSIX features such as `fork()` and `waitpid()` available when compiling with `-std=c11`.
-- The headers provide character checks, error numbers, number limits, input and output, text functions and process functions.
+- The headers provide character checks, error numbers, number limits, input and output, text functions, process functions and `nanosleep()`.
 - `MAX_CHILDREN`: at most 64 children can be running at the same time.
 - `INPUT_LENGTH`: the buffer size for typed numbers.
 - `FILE_PATH_LENGTH`: the buffer size for a file path.
-### Data types (lines 30–49)
+### Data types (lines 31–50)
 
 ```c
 typedef enum {
@@ -451,7 +452,7 @@ typedef struct {
 - `TaskType` gives each task a name matching its menu number.
 - `TaskRequest` groups everything about one task: its ID, type, number (for sum and factorial) and file path (for word count).
 - `ChildRecord` is what the parent remembers about a child that is still running: its PID, task ID and type. A record is removed once the child is collected.
-### `task_type_name()` (lines 51–65)
+### `task_type_name()` (lines 52–66)
 
 ```c
 static const char *task_type_name(TaskType type)
@@ -472,7 +473,7 @@ static const char *task_type_name(TaskType type)
 ```
 
 Turns a task type into text for printing.
-### `calculate_sum()` (lines 67–87)
+### `calculate_sum()` (lines 68–88)
 
 ```c
 static int calculate_sum(long number)
@@ -499,7 +500,7 @@ static int calculate_sum(long number)
 ```
 
 Adds the numbers from 1 to N. It rejects values below 1. Before each addition it checks that the total will not become too large for a `long long` (overflow).
-### `calculate_factorial()` (lines 89–105)
+### `calculate_factorial()` (lines 90–106)
 
 ```c
 static int calculate_factorial(long number)
@@ -522,7 +523,7 @@ static int calculate_factorial(long number)
 ```
 
 Multiplies the numbers from 2 to N. Only 0 to 20 is allowed, because 21 factorial is too large to store. The factorial of 0 or 1 is 1.
-### `count_words()`: open the file (lines 107–118)
+### `count_words()`: open the file (lines 108–119)
 
 ```c
 static int count_words(const char *file_path)
@@ -540,7 +541,7 @@ static int count_words(const char *file_path)
 ```
 
 Opens the file for reading and sets up the counters. If the file cannot be opened, it prints the reason.
-### `count_words()`: count (lines 120–139)
+### `count_words()`: count (lines 121–140)
 
 ```c
     while ((character = fgetc(file)) != EOF) {
@@ -566,7 +567,7 @@ Opens the file for reading and sets up the counters. If the file cannot be opene
 ```
 
 It reads one character at a time. A new word is counted when a non-space character follows a space (or starts the file). It then checks for a reading error, closes the file and prints the total.
-### `execute_task()` (lines 141–158)
+### `execute_task()` (lines 142–159)
 
 ```c
 static int execute_task(const TaskRequest *task)
@@ -590,7 +591,7 @@ static int execute_task(const TaskRequest *task)
 ```
 
 This runs inside the child. It prints the child's PID (`getpid()`) and its parent's PID (`getppid()`), then calls the function for the chosen task. The return value becomes the child's exit code, which the parent reads later with `waitpid()`. This is a different function from the Batch Monitor's `execute_task()`.
-### `read_line()` (lines 160–184)
+### `read_line()` (lines 161–185)
 
 ```c
 /*
@@ -630,7 +631,7 @@ Reads one whole line of input.
 | `1` | A line was read |
 | `0` | The line was too long |
 | `-1` | End of input |
-### `read_long()` (lines 186–211)
+### `read_long()` (lines 187–212)
 
 ```c
 static int read_long(const char *prompt, long *value)
@@ -672,7 +673,7 @@ Reads a whole number safely.
 | `1` | Valid number |
 | `0` | Invalid input |
 | `-1` | End of input |
-### `read_file_path()` (lines 213–221)
+### `read_file_path()` (lines 214–222)
 
 ```c
 static int read_file_path(char *destination, size_t destination_size)
@@ -687,7 +688,7 @@ static int read_file_path(char *destination, size_t destination_size)
 ```
 
 Reads a file path. It returns false if nothing was entered or the path was too long.
-### `report_child_exit()` (lines 223–239)
+### `report_child_exit()` (lines 224–240)
 
 ```c
 /* Prints how a collected child ended, using the status from waitpid(). */
@@ -713,7 +714,7 @@ Prints how a collected child ended, using the status that `waitpid()` filled in.
 
 - `WIFEXITED` and `WEXITSTATUS`: the child ended normally. Exit code `0` is reported as `COMPLETED`, anything else as `FAILED`.
 - `WIFSIGNALED` and `WTERMSIG`: a signal stopped the child, reported as `TERMINATED`.
-### `collect_children()` (lines 241–273)
+### `collect_children()` (lines 242–274)
 
 ```c
 /*
@@ -761,7 +762,7 @@ Collects children with `waitpid()` and removes them from the list.
 If the wait is interrupted (`EINTR`), it tries again. A collected child is removed by moving the last record into its place, so the list only holds children that are still running.
 
 Because finished children are collected every time the menu comes back, none of them stays a zombie while the program runs.
-### `create_child_for_task()` (lines 275–295)
+### `create_child_for_task()` (lines 276–296)
 
 ```c
 static pid_t create_child_for_task(const TaskRequest *task)
@@ -792,7 +793,7 @@ static pid_t create_child_for_task(const TaskRequest *task)
 - The parent prints a message and returns the child's PID without waiting.
 
 Parent and child run at the same time, so their messages can appear in any order.
-### `show_process_list()` (lines 297–353)
+### `show_process_list()` (lines 298–354)
 
 ```c
 /*
@@ -864,7 +865,7 @@ Menu option 4. It shows the process table with `fork()`, `execvp()` and `waitpid
 6. The parent waits for this child (`options` = `0`), so the table is printed before the menu comes back, and then reports its exit status.
 
 In the table, the PPID of every child equals the parent's PID, and no row has state `Z` (zombie).
-### `print_menu()` (lines 355–363)
+### `print_menu()` (lines 356–364)
 
 ```c
 static void print_menu(void)
@@ -879,7 +880,7 @@ static void print_menu(void)
 ```
 
 Prints the menu.
-### `main()`: start (lines 365–375)
+### `main()`: start (lines 366–376)
 
 ```c
 int main(void)
@@ -896,7 +897,7 @@ int main(void)
 ```
 
 Creates the list of running children and the task counter. `setvbuf()` prints each line as soon as it is written. The parent then prints its own PID and the PID of the shell that started it.
-### `main()`: collect and read the choice (lines 377–400)
+### `main()`: collect and read the choice (lines 378–401)
 
 ```c
     for (;;) {
@@ -926,7 +927,7 @@ Creates the list of running children and the task counter. `setvbuf()` prints ea
 ```
 
 At the top of every loop the parent collects finished children with `WNOHANG`, so they do not stay as zombies. It then shows the menu and reads a choice. It stops on `0` or end of input, asks again after invalid input, and rejects any number outside 1 to 4 before turning it into a `TaskType`.
-### `main()`: process list and running limit (lines 402–414)
+### `main()`: process list and running limit (lines 403–415)
 
 ```c
         task.id = next_task_id;
@@ -945,7 +946,7 @@ At the top of every loop the parent collects finished children with `WNOHANG`, s
 ```
 
 Gives the task an ID. Option 4 shows the process table straight away. For the other tasks, the parent refuses a new one if 64 children are already running.
-### `main()`: collect task details (lines 416–429)
+### `main()`: collect task details (lines 417–430)
 
 ```c
         if (task.type == TASK_SUM) {
@@ -965,19 +966,26 @@ Gives the task an ID. Option 4 shows the process table straight away. For the ot
 ```
 
 Asks for the input the chosen task needs. Invalid input returns to the menu.
-### `main()`: create the child (lines 431–436)
+### `main()`: create the child (lines 432–442)
 
 ```c
         pid_t child_pid = create_child_for_task(&task);
         if (child_pid > 0) {
             children[child_count++] = (ChildRecord){child_pid, task.id, task.type};
             ++next_task_id;
+
+            /* Give a quick task a moment to finish so its output and its
+             * collection appear before the menu. Long tasks keep running. */
+            struct timespec pause = {0, 100000000};
+            nanosleep(&pause, NULL);
         }
     }
 ```
 
 Creates the child and saves a record of it. The task ID only increases when a child was created.
-### `main()`: finish (lines 438–442)
+
+The parent then pauses for 0.1 seconds with `nanosleep()`. A quick task such as a small sum finishes in that time, so its result and its `collected` line are printed before the menu comes back. A long task keeps running in the background, because the parent does not wait for it.
+### `main()`: finish (lines 444–448)
 
 ```c
     printf("Parent is waiting for %zu running child process(es).\n", child_count);
