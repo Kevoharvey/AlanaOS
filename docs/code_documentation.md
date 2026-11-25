@@ -9,12 +9,12 @@ This document explains what each file does, one block of code at a time.
 | File | What it does |
 | --- | --- |
 | [`include/process_execution.h`](../include/process_execution.h) | Declares `execute_task()` for the Batch Monitor |
-| [`src/batch_monitor/process_execution.c`](../src/batch_monitor/process_execution.c) | Creates a child process and runs a command in it |
+| [`src/batch_monitor/process_execution.c`](../src/batch_monitor/process_execution.c) | Creates a child process and runs a command in it with `execvp()` |
 | [`src/batch_monitor/main.c`](../src/batch_monitor/main.c) | Starts three tasks, monitors them, and prints a report |
-| [`src/interactive_demo/child_process_tasks.c`](../src/interactive_demo/child_process_tasks.c) | Shows a menu and runs each chosen task in a child process |
+| [`src/interactive_demo/child_process_tasks.c`](../src/interactive_demo/child_process_tasks.c) | Shows a menu, runs each chosen task in a child process, and collects every finished child |
 | [`src/task_monitoring/task_monitoring.c`](../src/task_monitoring/task_monitoring.c) | Starts two children and prints the status of each |
 | [`data/word_count_sample.txt`](../data/word_count_sample.txt) | Sample text for the word count task |
-| [`docs/expected_output.txt`](expected_output.txt) | Example output of a sum task |
+| [`docs/expected_output.txt`](expected_output.txt) | Example output of an interactive session |
 | [`docs/interactive_demo.md`](interactive_demo.md) | Guide to the interactive menu |
 | [`README.md`](../README.md) | Setup and run instructions |
 
@@ -40,10 +40,14 @@ Task Monitor
 | --- | --- |
 | **Process** | A program that is running |
 | **PID** | Process ID, the number that identifies a process |
+| **PPID** | Parent process ID, the PID of the process that created this one |
 | **Parent / Child** | The process that creates another is the parent; the new one is the child |
+| **Zombie** | A child that has ended but whose parent has not yet collected it with `wait()`/`waitpid()`. It shows as state `Z` in `ps` |
 | `fork()` | Creates a child process. It returns `0` in the child, the child's PID in the parent, and `-1` on failure |
-| `execvp()` | Replaces the current process's program with another program |
-| `waitpid()` | Lets a parent collect how a child ended |
+| `execvp()` | Replaces the current process's program with another program, searching `PATH` for it |
+| `getpid()` / `getppid()` | Return the PID of the calling process and of its parent |
+| `waitpid()` | Lets a parent collect how a child ended, which also removes the zombie |
+| `WNOHANG` | A `waitpid()` option: return at once with `0` if the child is still running, instead of waiting |
 | `_exit()` | Ends a process immediately, without writing out buffered text |
 | **Exit code** | A number a process returns when it ends; `0` means success |
 | **Signal** | A message sent to a process, for example `SIGTERM` asks it to stop |
@@ -62,7 +66,6 @@ A header file. It tells other files that `execute_task()` exists.
 ```
 
 If this header is included twice, the guard stops its contents from being read a second time.
-
 ### Type needed (line 4)
 
 ```c
@@ -70,7 +73,6 @@ If this header is included twice, the guard stops its contents from being read a
 ```
 
 `sys/types.h` defines `pid_t`, the type used for process IDs.
-
 ### Function declaration (lines 6–8)
 
 ```c
@@ -85,7 +87,7 @@ pid_t execute_task(int task_id, char *args[]);
 
 ## 2. `src/batch_monitor/process_execution.c`
 
-Contains the function that creates one child process.
+Contains the function that creates one child process and runs a command in it.
 
 ### Setup (lines 1–6)
 
@@ -99,9 +101,8 @@ Contains the function that creates one child process.
 ```
 
 - `_POSIX_C_SOURCE` makes POSIX features available.
-- `stdio.h` provides printing; `unistd.h` provides `fork()`, `execvp()`, `getpid()` and `_exit()`.
+- `stdio.h` provides printing; `unistd.h` provides `fork()`, `execvp()`, `getpid()`, `getppid()` and `_exit()`.
 - The last line includes this program's own header.
-
 ### Create the child (lines 8–18)
 
 ```c
@@ -121,13 +122,13 @@ pid_t execute_task(int task_id, char *args[]) {
 - `fflush(stdout)` writes any waiting text first. Otherwise the child would get a copy of it and it could print twice.
 - `fork()` creates the child.
 - A negative result means no child was created, so the function prints the reason and returns `-1`.
-
-### Code that runs in the child (lines 20–30)
+### Code that runs in the child (lines 20–31)
 
 ```c
     if (pid == 0) {
-        printf("[STARTED] Task %d | PID: %ld\n",
-               task_id, (long) getpid());
+        // getpid() is this child's ID; getppid() is the parent that forked it.
+        printf("[STARTED] Task %d | PID: %ld | Parent PID: %ld\n",
+               task_id, (long) getpid(), (long) getppid());
         fflush(stdout);
 
         execvp(args[0], args);
@@ -139,11 +140,10 @@ pid_t execute_task(int task_id, char *args[]) {
 ```
 
 - Only the child sees `pid == 0`.
-- It prints its task number and PID.
-- `execvp()` replaces the child with the requested command. `args[0]` is the program name.
-- If `execvp()` works, the lines after it never run. If it fails, the child prints an error and exits with code `127`.
-
-### Return to the parent (lines 32–34)
+- It prints its task number, its own PID from `getpid()`, and its parent's PID from `getppid()`. The parent PID matches the Monitor PID the parent printed at startup, which shows the parent-child relationship.
+- `execvp()` replaces the child with the requested command. `args[0]` is the program name, and `PATH` is searched for it. The PID stays the same, so the parent keeps monitoring the same process.
+- If `execvp()` works, the lines after it never run. If it fails, the child prints an error and exits with code `127`, the usual shell code for "command not found".
+### Return to the parent (lines 33–35)
 
 ```c
     // The parent gives the PID to main so it can monitor the child.
@@ -159,7 +159,7 @@ The parent returns the child's PID so it can monitor that child later.
 
 The main program of the Batch Monitor. It works in three steps: create, monitor, report.
 
-### Setup (lines 1–11)
+### Setup (lines 1–12)
 
 ```c
 #define _POSIX_C_SOURCE 200809L
@@ -169,17 +169,17 @@ The main program of the Batch Monitor. It works in three steps: create, monitor,
 #include <sys/wait.h>
 #include <errno.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "../../include/process_execution.h"
 
 #define NUM_TASKS 3
 ```
 
-- The headers provide printing, exit values, `waitpid()`, error numbers and `nanosleep()`.
+- The headers provide printing, exit values, `waitpid()`, error numbers, `nanosleep()`, and `getpid()`/`getppid()`.
 - `process_execution.h` gives access to `execute_task()`.
 - `NUM_TASKS` sets the number of tasks to `3`.
-
-### The task list (lines 13–20)
+### The task list (lines 14–21)
 
 ```c
 int main(void) {
@@ -199,8 +199,7 @@ Each row is one command, ending with `NULL` to mark the end of the arguments.
 | 1 | Prints a message | Succeeds |
 | 2 | Runs a shell that exits with `1` | Fails |
 | 3 | Runs a shell that sends `SIGTERM` to itself (`$$` is its own PID) | Terminated |
-
-### Tracking variables (lines 22–29)
+### Tracking variables (lines 23–30)
 
 ```c
     pid_t pids[NUM_TASKS];
@@ -216,8 +215,7 @@ Each row is one command, ending with `NULL` to mark the end of the arguments.
 - `pids` stores each child's PID.
 - `completed` marks which children have been collected (`0` means not yet).
 - The other variables are counters for the final report.
-
-### Output setting and title (lines 31–36)
+### Output setting, title, and parent identity (lines 32–39)
 
 ```c
     // Keep log messages visible even when output is redirected.
@@ -226,11 +224,12 @@ Each row is one command, ending with `NULL` to mark the end of the arguments.
     printf("========================================\n");
     printf("          Alana\n");
     printf("========================================\n");
+    printf("\n[PARENT] Monitor PID: %ld | Parent PID (shell): %ld\n",
+           (long) getpid(), (long) getppid());
 ```
 
-`setvbuf()` makes output appear line by line, even when it is saved to a file. The three `printf()` calls print the title.
-
-### Step 1: create the children (lines 38–51)
+`setvbuf()` makes output appear line by line, even when it is saved to a file. The title is printed, then the parent prints its own PID (`getpid()`) and the PID of the shell that started it (`getppid()`). Every child later prints this same number as its Parent PID.
+### Step 1: create the children (lines 41–54)
 
 ```c
     // STEP 1: CREATE CHILD PROCESSES
@@ -250,15 +249,15 @@ Each row is one command, ending with `NULL` to mark the end of the arguments.
 ```
 
 The loop calls `execute_task()` once per task. Task numbers start at `1`, so it passes `i + 1`. If a child cannot be created, the error is counted and the loop stops. Otherwise the PID is saved.
-
-### Step 2: check each child (lines 53–66)
+### Step 2: check each child (lines 56–70)
 
 ```c
     // STEP 2: MONITOR CHILD PROCESSES
     // Even if a fork failed, collect every child already started.
     int remaining = started;
 
-    printf("\n[MONITOR] Parent is monitoring all processes...\n\n");
+    printf("\n[MONITOR] Parent %ld is monitoring %d child process(es)...\n\n",
+           (long) getpid(), started);
 
     while (remaining > 0) {
         for (int i = 0; i < started; i++) {
@@ -272,9 +271,8 @@ The loop calls `execute_task()` once per task. Task numbers start at `1`, so it 
 
 - `remaining` is the number of children still to be collected.
 - The `while` loop repeats until none are left. The `for` loop skips children already collected.
-- `waitpid()` with `WNOHANG` returns immediately: the PID if the child has ended, `0` if it is still running, or `-1` on error.
-
-### Read how the child ended (lines 68–92)
+- `waitpid()` with `WNOHANG` returns immediately: the PID if the child has ended, `0` if it is still running, or `-1` on error. Every child is eventually collected, so none is left as a zombie.
+### Read how the child ended (lines 72–96)
 
 ```c
             if (result > 0) {
@@ -307,8 +305,7 @@ The loop calls `execute_task()` once per task. Task numbers start at `1`, so it 
 - The child is marked as done and the counters are updated.
 - `WIFEXITED` is true if the child ended normally. `WEXITSTATUS` then gives its exit code: `0` counts as successful, anything else as failed.
 - `WIFSIGNALED` is true if a signal stopped the child. `WTERMSIG` gives the signal number.
-
-### Handle errors (lines 93–103)
+### Handle errors (lines 97–107)
 
 ```c
             else if (result == -1) {
@@ -325,8 +322,7 @@ The loop calls `execute_task()` once per task. Task numbers start at `1`, so it 
 ```
 
 `EINTR` means the call was interrupted, so the child is checked again on the next pass. Any other error is printed and counted, and the child is no longer checked.
-
-### Short pause (lines 105–109)
+### Short pause (lines 109–113)
 
 ```c
         if (remaining > 0) {
@@ -337,14 +333,14 @@ The loop calls `execute_task()` once per task. Task numbers start at `1`, so it 
 ```
 
 If children are still running, the parent sleeps for 200,000,000 nanoseconds (0.2 seconds) so it does not keep the processor busy.
-
-### Step 3: final report (lines 111–131)
+### Step 3: final report (lines 115–136)
 
 ```c
     // STEP 3: FINAL REPORT
     printf("\n========================================\n");
     printf("             FINAL REPORT\n");
     printf("========================================\n");
+    printf("Parent PID        : %ld\n", (long) getpid());
     printf("Total Tasks       : %d\n", NUM_TASKS);
     printf("Started Tasks     : %d\n", started);
     printf("Finished Tasks    : %d\n", finished);
@@ -364,9 +360,8 @@ If children are still running, the parent sleeps for 200,000,000 nanoseconds (0.
     printf("========================================\n");
 ```
 
-Prints all the counters. The status line says `Completed` if there were no errors in creating or monitoring the children, even if a task itself failed.
-
-### Exit code (lines 133–138)
+Prints the parent's PID and all the counters. The status line says `Completed` if there were no errors in creating or monitoring the children, even if a task itself failed.
+### Exit code (lines 138–143)
 
 ```c
     if (errors > 0 || failed > 0 || terminated > 0) {
@@ -383,9 +378,9 @@ The program returns failure if anything went wrong: an error, a failed task or a
 
 ## 4. `src/interactive_demo/child_process_tasks.c`
 
-A menu program. Each chosen task runs in a new child process.
+A menu program. Each chosen task runs in a new child process. The parent collects every finished child, so no zombies are left while the menu is open.
 
-### File comment (lines 1–9)
+### File comment (lines 1–12)
 
 ```c
 /*
@@ -395,15 +390,19 @@ A menu program. Each chosen task runs in a new child process.
  * Task: Create child processes to execute independent tasks
  *
  * The parent displays a menu and creates one child process for every selected
- * task. The child independently performs Sum, Factorial, or Word Count.
+ * task. The child independently performs Sum, Factorial, or Word Count and
+ * reports the result through its exit code. The parent collects every finished
+ * child with waitpid() each time the menu is shown, so no zombie processes are
+ * left behind while the menu is running.
  */
 ```
 
 Describes the file and its purpose.
-
-### Headers and limits (lines 11–23)
+### Headers and limits (lines 14–28)
 
 ```c
+#define _POSIX_C_SOURCE 200809L
+
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
@@ -419,18 +418,19 @@ Describes the file and its purpose.
 #define FILE_PATH_LENGTH 256
 ```
 
+- `_POSIX_C_SOURCE` makes POSIX features such as `fork()` and `waitpid()` available when compiling with `-std=c11`.
 - The headers provide character checks, error numbers, number limits, input and output, text functions and process functions.
-- `MAX_CHILDREN`: at most 64 children per session.
+- `MAX_CHILDREN`: at most 64 children can be running at the same time.
 - `INPUT_LENGTH`: the buffer size for typed numbers.
 - `FILE_PATH_LENGTH`: the buffer size for a file path.
-
-### Data types (lines 25–36)
+### Data types (lines 30–49)
 
 ```c
 typedef enum {
     TASK_SUM = 1,
     TASK_FACTORIAL = 2,
-    TASK_WORD_COUNT = 3
+    TASK_WORD_COUNT = 3,
+    TASK_PROCESS_LIST = 4
 } TaskType;
 
 typedef struct {
@@ -439,11 +439,19 @@ typedef struct {
     long number;
     char file_path[FILE_PATH_LENGTH];
 } TaskRequest;
+
+/* What the parent remembers about a child that has not been collected yet. */
+typedef struct {
+    pid_t pid;
+    int task_id;
+    TaskType type;
+} ChildRecord;
 ```
 
-`TaskType` gives each task a name matching its menu number. `TaskRequest` groups everything about one task: its ID, type, number (for sum and factorial) and file path (for word count).
-
-### `task_type_name()` (lines 38–50)
+- `TaskType` gives each task a name matching its menu number.
+- `TaskRequest` groups everything about one task: its ID, type, number (for sum and factorial) and file path (for word count).
+- `ChildRecord` is what the parent remembers about a child that is still running: its PID, task ID and type. A record is removed once the child is collected.
+### `task_type_name()` (lines 51–65)
 
 ```c
 static const char *task_type_name(TaskType type)
@@ -455,6 +463,8 @@ static const char *task_type_name(TaskType type)
         return "FACTORIAL";
     case TASK_WORD_COUNT:
         return "WORD_COUNT";
+    case TASK_PROCESS_LIST:
+        return "PROCESS_LIST";
     default:
         return "UNKNOWN";
     }
@@ -462,8 +472,7 @@ static const char *task_type_name(TaskType type)
 ```
 
 Turns a task type into text for printing.
-
-### `calculate_sum()` (lines 52–72)
+### `calculate_sum()` (lines 67–87)
 
 ```c
 static int calculate_sum(long number)
@@ -490,8 +499,7 @@ static int calculate_sum(long number)
 ```
 
 Adds the numbers from 1 to N. It rejects values below 1. Before each addition it checks that the total will not become too large for a `long long` (overflow).
-
-### `calculate_factorial()` (lines 74–90)
+### `calculate_factorial()` (lines 89–105)
 
 ```c
 static int calculate_factorial(long number)
@@ -514,8 +522,7 @@ static int calculate_factorial(long number)
 ```
 
 Multiplies the numbers from 2 to N. Only 0 to 20 is allowed, because 21 factorial is too large to store. The factorial of 0 or 1 is 1.
-
-### `count_words()`: open the file (lines 92–103)
+### `count_words()`: open the file (lines 107–118)
 
 ```c
 static int count_words(const char *file_path)
@@ -533,8 +540,7 @@ static int count_words(const char *file_path)
 ```
 
 Opens the file for reading and sets up the counters. If the file cannot be opened, it prints the reason.
-
-### `count_words()`: count (lines 105–124)
+### `count_words()`: count (lines 120–139)
 
 ```c
     while ((character = fgetc(file)) != EOF) {
@@ -560,8 +566,7 @@ Opens the file for reading and sets up the counters. If the file cannot be opene
 ```
 
 It reads one character at a time. A new word is counted when a non-space character follows a space (or starts the file). It then checks for a reading error, closes the file and prints the total.
-
-### `execute_task()` (lines 126–143)
+### `execute_task()` (lines 141–158)
 
 ```c
 static int execute_task(const TaskRequest *task)
@@ -584,9 +589,48 @@ static int execute_task(const TaskRequest *task)
 }
 ```
 
-This runs inside the child. It prints the child and parent PIDs, then calls the function for the chosen task. The return value becomes the child's exit code. This is a different function from the Batch Monitor's `execute_task()`.
+This runs inside the child. It prints the child's PID (`getpid()`) and its parent's PID (`getppid()`), then calls the function for the chosen task. The return value becomes the child's exit code, which the parent reads later with `waitpid()`. This is a different function from the Batch Monitor's `execute_task()`.
+### `read_line()` (lines 160–184)
 
-### `read_long()` (lines 145–169)
+```c
+/*
+ * Reads one line into destination. Returns 1 on success, 0 if the line was
+ * too long (the rest of it is discarded), and -1 at end of input.
+ */
+static int read_line(char *destination, size_t destination_size)
+{
+    if (fgets(destination, (int)destination_size, stdin) == NULL) {
+        return -1;
+    }
+
+    size_t length = strcspn(destination, "\n");
+    if (destination[length] == '\n') {
+        destination[length] = '\0';
+        return 1;
+    }
+    if (feof(stdin)) {
+        return 1;
+    }
+
+    /* No newline: the line did not fit. Throw away the rest of it. */
+    int character;
+    while ((character = getchar()) != '\n' && character != EOF) {
+    }
+    return 0;
+}
+```
+
+Reads one whole line of input.
+
+- `fgets()` reads up to the size of the buffer, and the newline is removed.
+- If there is no newline, the line was too long. The rest of it is read and thrown away, so it is not taken as the answer to the next prompt.
+
+| Return value | Meaning |
+| --- | --- |
+| `1` | A line was read |
+| `0` | The line was too long |
+| `-1` | End of input |
+### `read_long()` (lines 186–211)
 
 ```c
 static int read_long(const char *prompt, long *value)
@@ -595,8 +639,9 @@ static int read_long(const char *prompt, long *value)
     char *end = NULL;
 
     printf("%s", prompt);
-    if (fgets(input, sizeof(input), stdin) == NULL) {
-        return feof(stdin) ? -1 : 0;
+    int line_result = read_line(input, sizeof(input));
+    if (line_result <= 0) {
+        return line_result;
     }
 
     errno = 0;
@@ -606,7 +651,7 @@ static int read_long(const char *prompt, long *value)
     }
 
     while (*end != '\0') {
-        if (*end != ' ' && *end != '\t' && *end != '\n') {
+        if (*end != ' ' && *end != '\t') {
             return 0;
         }
         ++end;
@@ -618,34 +663,105 @@ static int read_long(const char *prompt, long *value)
 
 Reads a whole number safely.
 
-- `fgets()` reads a line.
+- `read_line()` reads the line.
 - `strtol()` converts it to a number, and `end` points to the text left over.
-- Only spaces, tabs and newlines may follow the number.
+- Only spaces and tabs may follow the number.
 
 | Return value | Meaning |
 | --- | --- |
 | `1` | Valid number |
 | `0` | Invalid input |
 | `-1` | End of input |
-
-### `read_file_path()` (lines 171–180)
+### `read_file_path()` (lines 213–221)
 
 ```c
 static int read_file_path(char *destination, size_t destination_size)
 {
     printf("Enter the text file path: ");
-    if (fgets(destination, destination_size, stdin) == NULL) {
+    if (read_line(destination, destination_size) != 1) {
         return 0;
     }
 
-    destination[strcspn(destination, "\n")] = '\0';
     return destination[0] != '\0';
 }
 ```
 
-Reads a file path and removes the newline at the end. It returns false if nothing was entered.
+Reads a file path. It returns false if nothing was entered or the path was too long.
+### `report_child_exit()` (lines 223–239)
 
-### `create_child_for_task()` (lines 182–202)
+```c
+/* Prints how a collected child ended, using the status from waitpid(). */
+static void report_child_exit(const ChildRecord *child, int status)
+{
+    if (WIFEXITED(status)) {
+        int exit_code = WEXITSTATUS(status);
+
+        printf("Parent %ld collected child %ld (task %d, %s): %s, exit code %d.\n",
+               (long)getpid(), (long)child->pid, child->task_id,
+               task_type_name(child->type),
+               exit_code == EXIT_SUCCESS ? "COMPLETED" : "FAILED",
+               exit_code);
+    } else if (WIFSIGNALED(status)) {
+        printf("Parent %ld collected child %ld (task %d, %s): TERMINATED by signal %d.\n",
+               (long)getpid(), (long)child->pid, child->task_id,
+               task_type_name(child->type), WTERMSIG(status));
+    }
+}
+```
+
+Prints how a collected child ended, using the status that `waitpid()` filled in.
+
+- `WIFEXITED` and `WEXITSTATUS`: the child ended normally. Exit code `0` is reported as `COMPLETED`, anything else as `FAILED`.
+- `WIFSIGNALED` and `WTERMSIG`: a signal stopped the child, reported as `TERMINATED`.
+### `collect_children()` (lines 241–273)
+
+```c
+/*
+ * Collects children from the list with waitpid().
+ * options == WNOHANG: collect only children that have already finished and
+ *                     return at once (used while the menu is running).
+ * options == 0:       block until every child has finished (used at exit).
+ * Collected children are removed from the list, so it only holds live ones.
+ */
+static void collect_children(ChildRecord children[], size_t *child_count,
+                             int options)
+{
+    size_t index = 0;
+
+    while (index < *child_count) {
+        int status = 0;
+        pid_t result = waitpid(children[index].pid, &status, options);
+
+        if (result == 0) {
+            ++index; /* Still running: check it again next time. */
+            continue;
+        }
+        if (result < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror("waitpid");
+        } else {
+            report_child_exit(&children[index], status);
+        }
+
+        /* Remove the collected child by moving the last one into its slot. */
+        children[index] = children[--(*child_count)];
+    }
+}
+```
+
+Collects children with `waitpid()` and removes them from the list.
+
+| `options` | Used | Behaviour |
+| --- | --- | --- |
+| `WNOHANG` | Every time the menu is shown | Collects only children that have already ended. `waitpid()` returns `0` for a child that is still running, and that child is checked again next time. The menu never waits. |
+| `0` | When the program exits, and for the `ps` child | Waits until each child ends. |
+
+If the wait is interrupted (`EINTR`), it tries again. A collected child is removed by moving the last record into its place, so the list only holds children that are still running.
+
+Because finished children are collected every time the menu comes back, none of them stays a zombie while the program runs.
+### `create_child_for_task()` (lines 275–295)
 
 ```c
 static pid_t create_child_for_task(const TaskRequest *task)
@@ -672,32 +788,83 @@ static pid_t create_child_for_task(const TaskRequest *task)
 ```
 
 - `fflush(NULL)` writes waiting output before `fork()`.
-- The child runs the task, writes its output and ends with `_exit()`.
+- The child runs the task, writes its output and ends with `_exit()`, passing the task's result as its exit code.
 - The parent prints a message and returns the child's PID without waiting.
 
 Parent and child run at the same time, so their messages can appear in any order.
-
-### `wait_for_children()` (lines 204–216)
+### `show_process_list()` (lines 297–353)
 
 ```c
-static void wait_for_children(const pid_t child_pids[], size_t child_count)
+/*
+ * Menu option 4. A child replaces itself with the system "ps" program using
+ * execvp(). The table lists the parent, every task child still running, and
+ * the ps child itself. The PPID column shows the parent-child relationship,
+ * and the STAT column shows that no finished task was left as a zombie
+ * (state Z), because finished children are collected before ps runs.
+ * The parent waits for this child before showing the menu again so that the
+ * table is not mixed with the menu text.
+ */
+static void show_process_list(int task_id, ChildRecord children[],
+                              size_t *child_count)
 {
-    for (size_t index = 0; index < child_count; ++index) {
-        int status = 0;
+    collect_children(children, child_count, WNOHANG);
 
-        while (waitpid(child_pids[index], &status, 0) < 0) {
-            if (errno != EINTR) {
-                perror("waitpid");
-                break;
-            }
-        }
+    fflush(NULL);
+    pid_t child_pid = fork();
+
+    if (child_pid < 0) {
+        perror("fork");
+        return;
     }
+
+    if (child_pid == 0) {
+        /* Build "parent,self,child1,child2,..." for ps -p. */
+        char pid_list[(MAX_CHILDREN + 2) * 24];
+        int length = snprintf(pid_list, sizeof(pid_list), "%ld,%ld",
+                              (long)getppid(), (long)getpid());
+
+        for (size_t i = 0; i < *child_count; ++i) {
+            length += snprintf(pid_list + length, sizeof(pid_list) - (size_t)length,
+                               ",%ld", (long)children[i].pid);
+        }
+
+        char *ps_args[] = {"ps", "-o", "pid,ppid,stat,comm", "-p", pid_list, NULL};
+
+        printf("Child %ld started task %d (%s). Parent PID: %ld\n",
+               (long)getpid(), task_id, task_type_name(TASK_PROCESS_LIST),
+               (long)getppid());
+        printf("Child %ld: replacing itself with 'ps' using execvp().\n\n",
+               (long)getpid());
+        fflush(stdout);
+
+        execvp(ps_args[0], ps_args);
+
+        /* execvp() only returns if the program could not be started. */
+        perror("execvp");
+        _exit(127);
+    }
+
+    printf("Parent %ld created child %ld for task %d (%s).\n",
+           (long)getpid(), (long)child_pid, task_id,
+           task_type_name(TASK_PROCESS_LIST));
+
+    ChildRecord record = {child_pid, task_id, TASK_PROCESS_LIST};
+    size_t count = 1;
+    collect_children(&record, &count, 0);
 }
 ```
 
-Waits for every child, one at a time. If the wait is interrupted (`EINTR`), it tries again.
+Menu option 4. It shows the process table with `fork()`, `execvp()` and `waitpid()` working together.
 
-### `print_menu()` (lines 218–225)
+1. It first collects any finished children with `WNOHANG`.
+2. `fork()` creates a child.
+3. The child builds a comma-separated list of PIDs: its parent (`getppid()`), itself (`getpid()`), and every task child still running.
+4. The child replaces itself with the system `ps` program using `execvp()`. `ps -o pid,ppid,stat,comm -p <list>` prints the PID, parent PID, state and name of each listed process.
+5. If `execvp()` fails, the child prints an error and exits with `127`.
+6. The parent waits for this child (`options` = `0`), so the table is printed before the menu comes back, and then reports its exit status.
+
+In the table, the PPID of every child equals the parent's PID, and no row has state `Z` (zombie).
+### `print_menu()` (lines 355–363)
 
 ```c
 static void print_menu(void)
@@ -706,32 +873,38 @@ static void print_menu(void)
     puts("1. Calculate sum from 1 to N");
     puts("2. Calculate factorial");
     puts("3. Count words in a text file");
+    puts("4. Show process list (runs 'ps' with execvp)");
     puts("0. Exit");
 }
 ```
 
 Prints the menu.
-
-### `main()`: start (lines 227–233)
+### `main()`: start (lines 365–375)
 
 ```c
 int main(void)
 {
-    pid_t child_pids[MAX_CHILDREN];
+    ChildRecord children[MAX_CHILDREN];
     size_t child_count = 0;
     int next_task_id = 1;
 
-    printf("Mini OS parent process started. PID: %ld\n", (long)getpid());
+    /* Print each line as soon as it is written, even when output is piped. */
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    printf("Mini OS parent process started. PID: %ld | Parent PID (shell): %ld\n",
+           (long)getpid(), (long)getppid());
 ```
 
-Creates the list of child PIDs and the counters, then prints the parent's PID.
-
-### `main()`: read the choice (lines 235–255)
+Creates the list of running children and the task counter. `setvbuf()` prints each line as soon as it is written. The parent then prints its own PID and the PID of the shell that started it.
+### `main()`: collect and read the choice (lines 377–400)
 
 ```c
     for (;;) {
         TaskRequest task = {0};
         long menu_choice = 0;
+
+        /* Collect any child that has finished so it does not stay a zombie. */
+        collect_children(children, &child_count, WNOHANG);
 
         print_menu();
         int choice_result = read_long("Choose an option: ", &menu_choice);
@@ -746,20 +919,35 @@ Creates the list of child PIDs and the counters, then prints the parent's PID.
         if (menu_choice == 0) {
             break;
         }
-        if (child_count == MAX_CHILDREN) {
-            puts("Child-process limit reached. Exit to clean up.");
+        if (menu_choice < TASK_SUM || menu_choice > TASK_PROCESS_LIST) {
+            puts("Unknown menu option.");
             continue;
         }
 ```
 
-The loop shows the menu and reads a choice. It stops on `0` or end of input. It asks again after invalid input, and refuses new tasks once 64 children have been created.
-
-### `main()`: collect task details (lines 257–278)
+At the top of every loop the parent collects finished children with `WNOHANG`, so they do not stay as zombies. It then shows the menu and reads a choice. It stops on `0` or end of input, asks again after invalid input, and rejects any number outside 1 to 4 before turning it into a `TaskType`.
+### `main()`: process list and running limit (lines 402–414)
 
 ```c
         task.id = next_task_id;
         task.type = (TaskType)menu_choice;
 
+        if (task.type == TASK_PROCESS_LIST) {
+            show_process_list(task.id, children, &child_count);
+            ++next_task_id;
+            continue;
+        }
+
+        if (child_count == MAX_CHILDREN) {
+            puts("Too many tasks are still running. Try again when some finish.");
+            continue;
+        }
+```
+
+Gives the task an ID. Option 4 shows the process table straight away. For the other tasks, the parent refuses a new one if 64 children are already running.
+### `main()`: collect task details (lines 416–429)
+
+```c
         if (task.type == TASK_SUM) {
             if (read_long("Enter a positive N: ", &task.number) != 1) {
                 puts("Invalid number.");
@@ -770,43 +958,36 @@ The loop shows the menu and reads a choice. It stops on `0` or end of input. It 
                 puts("Invalid number.");
                 continue;
             }
-        } else if (task.type == TASK_WORD_COUNT) {
-            if (!read_file_path(task.file_path, sizeof(task.file_path))) {
-                puts("Invalid file path.");
-                continue;
-            }
-        } else {
-            puts("Unknown menu option.");
+        } else if (!read_file_path(task.file_path, sizeof(task.file_path))) {
+            puts("Invalid file path.");
             continue;
         }
 ```
 
-Gives the task an ID, then asks for the input that task needs. Invalid input or an unknown option returns to the menu.
-
-### `main()`: create the child (lines 280–285)
+Asks for the input the chosen task needs. Invalid input returns to the menu.
+### `main()`: create the child (lines 431–436)
 
 ```c
         pid_t child_pid = create_child_for_task(&task);
         if (child_pid > 0) {
-            child_pids[child_count++] = child_pid;
+            children[child_count++] = (ChildRecord){child_pid, task.id, task.type};
             ++next_task_id;
         }
     }
 ```
 
-Creates the child and saves its PID. The task ID only increases when a child was created.
-
-### `main()`: finish (lines 287–291)
+Creates the child and saves a record of it. The task ID only increases when a child was created.
+### `main()`: finish (lines 438–442)
 
 ```c
-    printf("Parent is waiting for %zu child process(es).\n", child_count);
-    wait_for_children(child_pids, child_count);
-    puts("All child processes have finished.");
+    printf("Parent is waiting for %zu running child process(es).\n", child_count);
+    collect_children(children, &child_count, 0);
+    puts("All child processes have finished and been collected.");
     return EXIT_SUCCESS;
 }
 ```
 
-After the loop, the parent waits for all children and then exits.
+After the loop, the parent waits for every child still running and reports how each one ended, then exits. No child is left behind.
 
 ---
 
@@ -834,8 +1015,7 @@ typedef struct {
 ```
 
 `TASK_COUNT` is `2`. The `Task` structure stores a child's PID and its status text.
-
-### Variables (lines 16–21)
+### Variables and parent identity (lines 16–26)
 
 ```c
 int main(void)
@@ -844,11 +1024,15 @@ int main(void)
     int exit_codes[TASK_COUNT] = {EXIT_SUCCESS, EXIT_FAILURE};
     int started = 0;
     int monitor_result = EXIT_SUCCESS;
+
+    // Keep the order of parent and child lines readable when redirected.
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    printf("Monitor parent PID %ld\n\n", (long)getpid());
 ```
 
-The first child is set to succeed and the second to fail. `monitor_result` is the program's own exit code.
-
-### Create the children (lines 23–38)
+The first child is set to succeed and the second to fail. `monitor_result` is the program's own exit code. `setvbuf()` prints each line as soon as it is written, and the parent prints its own PID.
+### Create the children (lines 28–48)
 
 ```c
     for (int i = 0; i < TASK_COUNT; i++) {
@@ -860,18 +1044,23 @@ The first child is set to succeed and the second to fail. `monitor_result` is th
             break;
         }
         if (pid == 0) {
+            // The child identifies itself and the parent that created it.
+            printf("Task %d | child PID %ld | parent PID %ld | exiting with code %d\n",
+                   i + 1, (long)getpid(), (long)getppid(), exit_codes[i]);
+            fflush(stdout);
             _exit(exit_codes[i]);
         }
 
         tasks[i] = (Task){pid, "Running"};
         started++;
-        printf("Task %d | PID %ld | %s\n", i + 1, (long)pid, tasks[i].status);
+        printf("Task %d | PID %ld | %s (created by parent %ld)\n",
+               i + 1, (long)pid, tasks[i].status, (long)getpid());
     }
 ```
 
-Each child exits immediately with its chosen code. The parent saves the PID, sets the status to `Running` and prints it. `Running` is a starting label; the program does not check whether the child is still running at that moment.
-
-### Wait for each child (lines 40–49)
+- Each child prints its own PID (`getpid()`) and its parent's PID (`getppid()`), then exits immediately with its chosen code.
+- The parent saves the PID, sets the status to `Running` and prints it with its own PID. `Running` is a starting label; the program does not check whether the child is still running at that moment.
+### Wait for each child (lines 50–59)
 
 ```c
     puts("\nFinal task statuses");
@@ -887,24 +1076,26 @@ Each child exits immediately with its chosen code. The parent saves the PID, set
 ```
 
 `waitpid()` with `0` waits until the child ends. The `do while` loop repeats if the call is interrupted, or if the child has not exited or been stopped by a signal.
-
-### Set the final status (lines 51–68)
+### Set the final status (lines 61–81)
 
 ```c
         if (result == -1) {
             perror("waitpid");
             tasks[i].status = "Wait error";
             monitor_result = EXIT_FAILURE;
+            printf("Task %d | PID %ld | %s\n",
+                   i + 1, (long)tasks[i].pid, tasks[i].status);
         } else if (WIFSIGNALED(status)) {
             tasks[i].status = "Terminated by signal";
-        } else if (WEXITSTATUS(status) == EXIT_SUCCESS) {
-            tasks[i].status = "Completed";
+            printf("Task %d | PID %ld | %s %d\n",
+                   i + 1, (long)tasks[i].pid, tasks[i].status,
+                   WTERMSIG(status));
         } else {
-            tasks[i].status = "Failed";
+            int exit_code = WEXITSTATUS(status);
+            tasks[i].status = exit_code == EXIT_SUCCESS ? "Completed" : "Failed";
+            printf("Task %d | PID %ld | %s (exit code %d)\n",
+                   i + 1, (long)tasks[i].pid, tasks[i].status, exit_code);
         }
-
-        printf("Task %d | PID %ld | %s\n",
-               i + 1, (long)tasks[i].pid, tasks[i].status);
     }
 
     return monitor_result;
@@ -914,9 +1105,9 @@ Each child exits immediately with its chosen code. The parent saves the PID, set
 | Situation | Status |
 | --- | --- |
 | `waitpid()` failed | `Wait error` |
-| A signal stopped the child | `Terminated by signal` |
-| Exit code is success | `Completed` |
-| Any other exit code | `Failed` |
+| A signal stopped the child | `Terminated by signal`, with the signal number |
+| Exit code is success | `Completed`, with the exit code |
+| Any other exit code | `Failed`, with the exit code |
 
 A failed task does not make the program fail. Only a `fork()` or `waitpid()` error does.
 
@@ -935,33 +1126,15 @@ Two lines containing 14 words, used to test menu option `3`.
 
 ### `docs/expected_output.txt`
 
-```text
-Mini OS parent process started. PID: 4200
-
-=== Mini OS Independent Task Demo ===
-1. Calculate sum from 1 to N
-2. Calculate factorial
-3. Count words in a text file
-0. Exit
-Choose an option: 1
-Enter a positive N: 100
-Parent 4200 created child 4201 for task 1 (SUM).
-Child 4201 started task 1 (SUM). Parent PID: 4200
-Child 4201: sum from 1 to 100 = 5050
-
-Note: PID values and the order of parent/child messages may differ because the
-processes run independently.
-```
-
-An example run of the sum task with `N = 100`. It shows the start of a session only. PIDs and message order can differ.
+An example interactive session: a sum task, the process list, and exit. PIDs and message order can differ between runs.
 
 ### `docs/interactive_demo.md`
 
-Describes the interactive menu: its files, available tasks, how to compile and run it, and what is planned for later.
+Describes the interactive menu: its files, available tasks, and how to compile and run it.
 
 ### `README.md`
 
-The front page of the repository: overview, features, setup, run commands, sample output and folder structure.
+The front page of the repository: overview, process roles, system calls, setup, run commands and sample output.
 
 ---
 
@@ -969,9 +1142,6 @@ The front page of the repository: overview, features, setup, run commands, sampl
 
 | Program | Limitation |
 | --- | --- |
-| Interactive Menu | Finished children are not collected until you exit, so they stay as "zombie" processes until then |
-| Interactive Menu | The limit of 64 counts every child created in the session, including finished ones |
-| Interactive Menu | A file path longer than 255 characters is cut off, and the rest is read as the next input |
-| Interactive Menu | A very large menu number, such as `4294967297`, can be converted into a valid option |
-| Interactive Menu | A number line longer than 511 characters is split, and the rest is read as the next input |
+| Interactive Menu | A child is collected the next time the menu is shown, so for a moment after it ends it is a zombie. This is normal: every child is a zombie between ending and being collected |
+| Interactive Menu | A very large N for the sum task makes the child loop for a long time before it detects overflow |
 | Task Monitor | The exit code is success even when a task fails |

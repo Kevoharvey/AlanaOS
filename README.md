@@ -31,7 +31,8 @@ The goal of AlanaOS is to make the **process lifecycle** easy to see: creating a
 * 🚦 **Detection of completed, failed, and terminated tasks**
 * 📋 **Final report with task counts**
 * 🖥️ **Interactive menu for choosing tasks**
-* 🧮 **Sum, factorial, and word count tasks**
+* 🧮 **Sum, factorial, word count, and process list tasks**
+* 🧹 **Finished children collected so no zombies are left**
 * 🛡️ **Input validation for menu choices and numbers**
 
 ---
@@ -50,7 +51,7 @@ Starts three tasks, checks on them every 0.2 seconds, and prints a final report.
 
 ### Interactive Menu
 
-Creates a new child process for every task you choose. The menu comes back without waiting for the child to finish.
+Creates a new child process for every task you choose. The menu comes back without waiting for the child to finish. Each time the menu is shown, the parent collects the children that have finished and prints their exit codes.
 
 ### Task Monitor
 
@@ -65,9 +66,10 @@ Starts two child processes, one that succeeds and one that fails, and prints the
 | **1** | Sum from 1 to N | A positive whole number | `100` | `5050` |
 | **2** | Factorial | A whole number from 0 to 20 | `5` | `120` |
 | **3** | Word Count | Path to a text file | `data/word_count_sample.txt` | `14` words |
+| **4** | Process List | None | | Runs `ps` with `execvp()` to show PID, PPID, and state |
 | **0** | Exit | None | | Waits for all children, then exits |
 
-One session can start up to **64 child processes**.
+Up to **64 child processes** can be running at the same time.
 
 ---
 
@@ -203,14 +205,16 @@ Process IDs change on every run, and the order of some lines may differ.
           Alana
 ========================================
 
+[PARENT] Monitor PID: 1596 | Parent PID (shell): 1580
+
 [INFO] Creating child processes...
 
-[STARTED] Task 1 | PID: 1597
-[STARTED] Task 2 | PID: 1598
+[STARTED] Task 1 | PID: 1597 | Parent PID: 1596
+[STARTED] Task 2 | PID: 1598 | Parent PID: 1596
 
-[MONITOR] Parent is monitoring all processes...
+[MONITOR] Parent 1596 is monitoring 3 child process(es)...
 
-[STARTED] Task 3 | PID: 1599
+[STARTED] Task 3 | PID: 1599 | Parent PID: 1596
 Task is executing successfully!
 [COMPLETED] PID: 1597 | Exit Code: 0
 [FAILED] PID: 1598 | Exit Code: 1
@@ -219,6 +223,7 @@ Task is executing successfully!
 ========================================
              FINAL REPORT
 ========================================
+Parent PID        : 1596
 Total Tasks       : 3
 Started Tasks     : 3
 Finished Tasks    : 3
@@ -234,13 +239,33 @@ Monitoring Status : Completed
 ### Task Monitor
 
 ```text
-Task 1 | PID 1601 | Running
-Task 2 | PID 1602 | Running
+Monitor parent PID 1600
+
+Task 1 | PID 1601 | Running (created by parent 1600)
+Task 1 | child PID 1601 | parent PID 1600 | exiting with code 0
+Task 2 | PID 1602 | Running (created by parent 1600)
+Task 2 | child PID 1602 | parent PID 1600 | exiting with code 1
 
 Final task statuses
-Task 1 | PID 1601 | Completed
-Task 2 | PID 1602 | Failed
+Task 1 | PID 1601 | Completed (exit code 0)
+Task 2 | PID 1602 | Failed (exit code 1)
 ```
+
+### Interactive Menu (Process List)
+
+```text
+Parent 4200 collected child 4201 (task 1, SUM): COMPLETED, exit code 0.
+Parent 4200 created child 4202 for task 2 (PROCESS_LIST).
+Child 4202 started task 2 (PROCESS_LIST). Parent PID: 4200
+Child 4202: replacing itself with 'ps' using execvp().
+
+    PID    PPID STAT COMMAND
+   4200    4180 S+   child_process_t
+   4202    4200 R+   ps
+Parent 4200 collected child 4202 (task 2, PROCESS_LIST): COMPLETED, exit code 0.
+```
+
+A full session is in [`docs/expected_output.txt`](docs/expected_output.txt).
 
 ---
 
@@ -279,6 +304,7 @@ AlanaOS/
 │   └── word_count_sample.txt
 │
 ├── docs/
+│   ├── code_documentation.md
 │   ├── expected_output.txt
 │   └── interactive_demo.md
 │
@@ -294,6 +320,7 @@ AlanaOS/
 │   └── task_monitoring/
 │       └── task_monitoring.c
 │
+├── PROCESS_MANAGEMENT.md
 └── README.md
 ```
 

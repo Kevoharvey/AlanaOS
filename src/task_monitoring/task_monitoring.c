@@ -20,6 +20,11 @@ int main(void)
     int started = 0;
     int monitor_result = EXIT_SUCCESS;
 
+    // Keep the order of parent and child lines readable when redirected.
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    printf("Monitor parent PID %ld\n\n", (long)getpid());
+
     for (int i = 0; i < TASK_COUNT; i++) {
         pid_t pid = fork();
 
@@ -29,12 +34,17 @@ int main(void)
             break;
         }
         if (pid == 0) {
+            // The child identifies itself and the parent that created it.
+            printf("Task %d | child PID %ld | parent PID %ld | exiting with code %d\n",
+                   i + 1, (long)getpid(), (long)getppid(), exit_codes[i]);
+            fflush(stdout);
             _exit(exit_codes[i]);
         }
 
         tasks[i] = (Task){pid, "Running"};
         started++;
-        printf("Task %d | PID %ld | %s\n", i + 1, (long)pid, tasks[i].status);
+        printf("Task %d | PID %ld | %s (created by parent %ld)\n",
+               i + 1, (long)pid, tasks[i].status, (long)getpid());
     }
 
     puts("\nFinal task statuses");
@@ -52,16 +62,19 @@ int main(void)
             perror("waitpid");
             tasks[i].status = "Wait error";
             monitor_result = EXIT_FAILURE;
+            printf("Task %d | PID %ld | %s\n",
+                   i + 1, (long)tasks[i].pid, tasks[i].status);
         } else if (WIFSIGNALED(status)) {
             tasks[i].status = "Terminated by signal";
-        } else if (WEXITSTATUS(status) == EXIT_SUCCESS) {
-            tasks[i].status = "Completed";
+            printf("Task %d | PID %ld | %s %d\n",
+                   i + 1, (long)tasks[i].pid, tasks[i].status,
+                   WTERMSIG(status));
         } else {
-            tasks[i].status = "Failed";
+            int exit_code = WEXITSTATUS(status);
+            tasks[i].status = exit_code == EXIT_SUCCESS ? "Completed" : "Failed";
+            printf("Task %d | PID %ld | %s (exit code %d)\n",
+                   i + 1, (long)tasks[i].pid, tasks[i].status, exit_code);
         }
-
-        printf("Task %d | PID %ld | %s\n",
-               i + 1, (long)tasks[i].pid, tasks[i].status);
     }
 
     return monitor_result;

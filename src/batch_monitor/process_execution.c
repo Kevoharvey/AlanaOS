@@ -18,8 +18,9 @@ pid_t execute_task(int task_id, char *args[]) {
     }
 
     if (pid == 0) {
-        printf("[STARTED] Task %d | PID: %ld\n",
-               task_id, (long) getpid());
+        // getpid() is this child's ID; getppid() is the parent that forked it.
+        printf("[STARTED] Task %d | PID: %ld | Parent PID: %ld\n",
+               task_id, (long) getpid(), (long) getppid());
         fflush(stdout);
 
         execvp(args[0], args);

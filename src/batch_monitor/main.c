@@ -5,6 +5,7 @@
 #include <sys/wait.h>
 #include <errno.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "../../include/process_execution.h"
 
@@ -34,6 +35,8 @@ int main(void) {
     printf("========================================\n");
     printf("          Alana\n");
     printf("========================================\n");
+    printf("\n[PARENT] Monitor PID: %ld | Parent PID (shell): %ld\n",
+           (long) getpid(), (long) getppid());
 
     // STEP 1: CREATE CHILD PROCESSES
     printf("\n[INFO] Creating child processes...\n\n");
@@ -54,7 +57,8 @@ int main(void) {
     // Even if a fork failed, collect every child already started.
     int remaining = started;
 
-    printf("\n[MONITOR] Parent is monitoring all processes...\n\n");
+    printf("\n[MONITOR] Parent %ld is monitoring %d child process(es)...\n\n",
+           (long) getpid(), started);
 
     while (remaining > 0) {
         for (int i = 0; i < started; i++) {
@@ -112,6 +116,7 @@ int main(void) {
     printf("\n========================================\n");
     printf("             FINAL REPORT\n");
     printf("========================================\n");
+    printf("Parent PID        : %ld\n", (long) getpid());
     printf("Total Tasks       : %d\n", NUM_TASKS);
     printf("Started Tasks     : %d\n", started);
     printf("Finished Tasks    : %d\n", finished);

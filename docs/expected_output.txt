@@ -1,15 +1,47 @@
-Mini OS parent process started. PID: 4200
+Mini OS parent process started. PID: 4200 | Parent PID (shell): 4180
 
 === Mini OS Independent Task Demo ===
 1. Calculate sum from 1 to N
 2. Calculate factorial
 3. Count words in a text file
+4. Show process list (runs 'ps' with execvp)
 0. Exit
 Choose an option: 1
 Enter a positive N: 100
 Parent 4200 created child 4201 for task 1 (SUM).
-Child 4201 started task 1 (SUM). Parent PID: 4200
-Child 4201: sum from 1 to 100 = 5050
 
-Note: PID values and the order of parent/child messages may differ because the
-processes run independently.
+=== Mini OS Independent Task Demo ===
+1. Calculate sum from 1 to N
+2. Calculate factorial
+3. Count words in a text file
+4. Show process list (runs 'ps' with execvp)
+0. Exit
+Choose an option: Child 4201 started task 1 (SUM). Parent PID: 4200
+Child 4201: sum from 1 to 100 = 5050
+4
+Parent 4200 collected child 4201 (task 1, SUM): COMPLETED, exit code 0.
+Parent 4200 created child 4202 for task 2 (PROCESS_LIST).
+Child 4202 started task 2 (PROCESS_LIST). Parent PID: 4200
+Child 4202: replacing itself with 'ps' using execvp().
+
+    PID    PPID STAT COMMAND
+   4200    4180 S+   child_process_t
+   4202    4200 R+   ps
+Parent 4200 collected child 4202 (task 2, PROCESS_LIST): COMPLETED, exit code 0.
+
+=== Mini OS Independent Task Demo ===
+1. Calculate sum from 1 to N
+2. Calculate factorial
+3. Count words in a text file
+4. Show process list (runs 'ps' with execvp)
+0. Exit
+Choose an option: 0
+Parent is waiting for 0 running child process(es).
+All child processes have finished and been collected.
+
+Notes:
+- PID values and the order of parent/child messages may differ because the
+  processes run independently.
+- The sum child (4201) was collected with waitpid() before 'ps' ran, so it does
+  not appear in the table and no process has state Z (zombie).
+- On Linux, ps shortens the command name to 15 characters (child_process_t).
