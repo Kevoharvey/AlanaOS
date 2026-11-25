@@ -56,15 +56,15 @@ sudo apt install build-essential
 From the project folder, compile each program:
 
 ```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic src/batch_monitor/main.c src/batch_monitor/process_execution.c -o alanaos
+gcc src/batch_monitor/main.c src/batch_monitor/process_execution.c -o alanaos
 ```
 
 ```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic src/interactive_demo/child_process_tasks.c -o child_process_tasks
+gcc src/interactive_demo/child_process_tasks.c -o child_process_tasks
 ```
 
 ```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic src/task_monitoring/task_monitoring.c -o task_monitoring
+gcc src/task_monitoring/task_monitoring.c -o task_monitoring
 ```
 
 ## Running
