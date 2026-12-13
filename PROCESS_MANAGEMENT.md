@@ -29,7 +29,7 @@ The phase has three programs:
 | Program | Parent process | Child processes |
 | --- | --- | --- |
 | Batch Monitor | Creates three children, checks every 0.2 seconds which have ended, and prints the report. | Each child runs one command with `execvp()`:<br>• `echo` succeeds<br>• `sh -c "exit 1"` fails<br>• `sh -c "kill -TERM $$"` is stopped by a signal |
-| Interactive Menu | Shows the menu, creates a child for each task without waiting for it, and reports each child's exit code once it has finished. | Options 1–3 receive their task through a request pipe and send the result back through a shared result pipe; the exit code reports success or failure.<br>Option 4 runs `ps` with `execvp()` to show the process list. |
+| Interactive Menu | Shows the menu, creates a child for each task without waiting for it, and reports each child's exit code once it has finished. | Options 1–3 receive their task through a request pipe and send the result back through a result pipe; the exit code reports success or failure.<br>Option 4 runs `ps` with `execvp()` to show the process list. |
 | Task Monitor | Creates two children, waits for each one, and prints its final status. | One child exits with code `0` (success) and the other with `1` (failure). |
 
 ## System Calls Used

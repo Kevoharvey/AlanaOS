@@ -1,0 +1,14 @@
+# Compiled programs (built in the repository root by the gcc commands in README.md)
+/alanaos
+/child_process_tasks
+/task_monitoring
+/worker_threads
+/main
+
+# Other compiler output
+a.out
+*.o
+*.dSYM/
+
+# macOS folder metadata
+.DS_Store

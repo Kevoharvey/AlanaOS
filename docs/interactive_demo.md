@@ -9,17 +9,18 @@ This program demonstrates how the Mini OS creates a separate worker (child) proc
 The parent and its workers communicate through pipes created with `pipe()`:
 
 ```text
-               request pipe (one per worker)
+               request pipe
   Parent ──── TaskRequest ───▶ Worker
-         ◀─── TaskResult ────  (one result pipe shared by all workers)
+         ◀─── TaskResult ────
+               result pipe
 ```
 
-1. For each task, the parent creates a request pipe and then calls `fork()`.
+1. For each task, the parent creates two pipes, a request pipe and a result pipe, and then calls `fork()`.
 2. The parent writes a `TaskRequest` (task ID, type, and the number or file path) into the request pipe, then closes it.
 3. The worker reads the `TaskRequest`, runs the task, and writes a `TaskResult` (task ID, worker PID, success flag, value, and a description or error) into the result pipe.
-4. The parent reads results from the result pipe without blocking each time the menu is shown, and prints them.
+4. Each time the menu is shown, the parent collects finished workers with `waitpid()`, reads each one's `TaskResult` from its result pipe, and prints it.
 
-Each process closes the pipe ends it does not use. Every `TaskResult` is smaller than `PIPE_BUF`, so each one is written atomically and results from different workers are never mixed together.
+Each process closes the pipe ends it does not use. Because of this, once a worker has exited nobody holds the write end of its result pipe, so the parent's `read()` never waits: it gets the result, or end of file if the worker was killed before sending one.
 
 Pipes were chosen because the workers are created with `fork()` and inherit the pipes directly, the messages are small and fixed in size, the kernel frees a pipe when it is closed so nothing is left behind after a crash, and they work on both Linux and macOS. POSIX message queues (`mq_open`) are not available on macOS.
 

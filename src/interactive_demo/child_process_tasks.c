@@ -4,9 +4,7 @@
 
 #include <ctype.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <limits.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,10 +16,7 @@
 #define MAX_CHILDREN 64
 #define INPUT_LENGTH 512
 #define FILE_PATH_LENGTH 256
-#define RESULT_MESSAGE_LENGTH 192
-
-/* Linux and macOS both hold at least this many bytes in a pipe. */
-#define MIN_PIPE_CAPACITY 16384
+#define RESULT_MESSAGE_LENGTH 384
 
 typedef enum {
     TASK_SUM = 1,
@@ -48,26 +43,12 @@ typedef struct {
     char message[RESULT_MESSAGE_LENGTH];    /* what was computed, or the error */
 } TaskResult;
 
-/*
- * Every worker writes to the same result pipe. A write of at most PIPE_BUF
- * bytes is atomic, so two workers' messages can never be mixed together.
- */
-_Static_assert(sizeof(TaskResult) <= PIPE_BUF,
-               "TaskResult must fit in one atomic pipe write");
-
-/*
- * At exit the parent waits for running workers before reading their results.
- * If every worker's result fits in the pipe at once, no worker can block on
- * its write while the parent is waiting for it to exit.
- */
-_Static_assert(sizeof(TaskResult) * MAX_CHILDREN <= MIN_PIPE_CAPACITY,
-               "results of all workers must fit in the result pipe");
-
 /* What the parent remembers about a child that has not been collected yet. */
 typedef struct {
     pid_t pid;
     int task_id;
     TaskType type;
+    int result_fd;  /* read end of the worker's result pipe, or -1 if none */
 } ChildRecord;
 
 static const char *task_type_name(TaskType type)
@@ -84,54 +65,6 @@ static const char *task_type_name(TaskType type)
     default:
         return "UNKNOWN";
     }
-}
-
-/* Writes all size bytes to fd. Returns 0 on success, -1 on error. */
-static int write_all(int fd, const void *data, size_t size)
-{
-    const char *bytes = data;
-
-    while (size > 0) {
-        ssize_t written = write(fd, bytes, size);
-
-        if (written < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return -1;
-        }
-        bytes += written;
-        size -= (size_t)written;
-    }
-
-    return 0;
-}
-
-/*
- * Reads exactly size bytes from fd. Returns 1 on success, 0 if the other end
- * closed the pipe before a whole message arrived, and -1 on error.
- */
-static int read_all(int fd, void *data, size_t size)
-{
-    char *bytes = data;
-    size_t total = 0;
-
-    while (total < size) {
-        ssize_t received = read(fd, bytes + total, size - total);
-
-        if (received == 0) {
-            return 0;
-        }
-        if (received < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return -1;
-        }
-        total += (size_t)received;
-    }
-
-    return 1;
 }
 
 static void calculate_sum(long number, TaskResult *result)
@@ -188,7 +121,7 @@ static void count_words(const char *file_path, TaskResult *result)
 
     if (file == NULL) {
         snprintf(result->message, sizeof(result->message),
-                 "cannot open '%.120s': %s", file_path, strerror(errno));
+                 "cannot open '%s': %s", file_path, strerror(errno));
         return;
     }
 
@@ -203,7 +136,7 @@ static void count_words(const char *file_path, TaskResult *result)
 
     if (ferror(file)) {
         snprintf(result->message, sizeof(result->message),
-                 "error while reading '%.120s'.", file_path);
+                 "error while reading '%s'.", file_path);
         fclose(file);
         return;
     }
@@ -212,7 +145,7 @@ static void count_words(const char *file_path, TaskResult *result)
     result->succeeded = 1;
     result->value = word_count;
     snprintf(result->message, sizeof(result->message),
-             "words in '%.150s'", file_path);
+             "words in '%s'", file_path);
 }
 
 /* Runs the task in the worker and fills in the result to send back. */
@@ -250,7 +183,9 @@ static void run_worker(int request_fd, int result_fd)
     TaskRequest task;
     TaskResult result;
 
-    if (read_all(request_fd, &task, sizeof(task)) != 1) {
+    /* Wait for the parent to send the task. A message this small is written
+     * in one piece, so one read() receives all of it. */
+    if (read(request_fd, &task, sizeof(task)) != (ssize_t)sizeof(task)) {
         fprintf(stderr, "Worker %ld: no task received from the parent.\n",
                 (long)getpid());
         _exit(EXIT_FAILURE);
@@ -262,7 +197,7 @@ static void run_worker(int request_fd, int result_fd)
 
     execute_task(&task, &result);
 
-    if (write_all(result_fd, &result, sizeof(result)) != 0) {
+    if (write(result_fd, &result, sizeof(result)) != (ssize_t)sizeof(result)) {
         perror("Worker: cannot write to the result pipe");
         _exit(EXIT_FAILURE);
     }
@@ -350,33 +285,23 @@ static void report_task_result(const TaskResult *result)
 }
 
 /*
- * Reads every result waiting in the result pipe. The read end is non-blocking,
- * so this returns at once when the pipe is empty instead of waiting.
+ * Reads the result of a worker that has just been collected, then closes its
+ * result pipe. The worker has exited, so this read never waits: it returns the
+ * result, or 0 (end of file) if the worker ended without sending one.
  */
-static void receive_results(int result_fd)
+static void receive_result(const ChildRecord *child)
 {
-    for (;;) {
-        TaskResult result;
-        ssize_t received = read(result_fd, &result, sizeof(result));
+    TaskResult result;
+    ssize_t received = read(child->result_fd, &result, sizeof(result));
 
-        if (received == (ssize_t)sizeof(result)) {
-            report_task_result(&result);
-            continue;
-        }
-        if (received < 0 && errno == EINTR) {
-            continue;
-        }
-        if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            return; /* The pipe is empty. */
-        }
-        if (received < 0) {
-            perror("Parent: cannot read the result pipe");
-        } else if (received > 0) {
-            fprintf(stderr, "Parent: received an incomplete result (%zd bytes).\n",
-                    received);
-        }
-        return;
+    if (received == (ssize_t)sizeof(result)) {
+        report_task_result(&result);
+    } else {
+        printf("Parent %ld received no result from worker %ld (task %d).\n",
+               (long)getpid(), (long)child->pid, child->task_id);
     }
+
+    close(child->result_fd);
 }
 
 /* Prints how a collected child ended, using the status from waitpid(). */
@@ -402,6 +327,7 @@ static void report_child_exit(const ChildRecord *child, int status)
  * options == WNOHANG: collect only children that have already finished and
  *                     return at once (used while the menu is running).
  * options == 0:       block until every child has finished (used at exit).
+ * The result of each collected worker is read from its result pipe.
  * Collected children are removed from the list, so it only holds live ones.
  */
 static void collect_children(ChildRecord children[], size_t *child_count,
@@ -422,7 +348,13 @@ static void collect_children(ChildRecord children[], size_t *child_count,
                 continue;
             }
             perror("waitpid");
+            if (children[index].result_fd >= 0) {
+                close(children[index].result_fd);
+            }
         } else {
+            if (children[index].result_fd >= 0) {
+                receive_result(&children[index]);
+            }
             report_child_exit(&children[index], status);
         }
 
@@ -432,29 +364,24 @@ static void collect_children(ChildRecord children[], size_t *child_count,
 }
 
 /*
- * Reads waiting results, collects finished workers, then reads again.
- * A worker writes its result before it exits, so the result of every worker
- * collected here is already in the pipe for the second read.
+ * Creates a worker for the task with two pipes: a request pipe that carries
+ * the task to the worker, and a result pipe that carries the result back.
+ * Returns the worker's PID and stores the read end of its result pipe in
+ * result_fd, or returns -1 if the worker could not be created.
  */
-static void check_workers(ChildRecord children[], size_t *child_count,
-                          int result_fd, int options)
+static pid_t create_child_for_task(const TaskRequest *task, int *result_fd)
 {
-    receive_results(result_fd);
-    collect_children(children, child_count, options);
-    receive_results(result_fd);
-}
-
-/*
- * Creates a worker for the task and sends it the task through a new request
- * pipe. result_pipe is the result pipe shared by all workers.
- */
-static pid_t create_child_for_task(const TaskRequest *task,
-                                   const int result_pipe[2])
-{
-    int request_pipe[2];
+    int request_pipe[2]; /* [0] read end, [1] write end */
+    int result_pipe[2];
 
     if (pipe(request_pipe) < 0) {
         perror("pipe");
+        return -1;
+    }
+    if (pipe(result_pipe) < 0) {
+        perror("pipe");
+        close(request_pipe[0]);
+        close(request_pipe[1]);
         return -1;
     }
 
@@ -465,6 +392,8 @@ static pid_t create_child_for_task(const TaskRequest *task,
         perror("fork");
         close(request_pipe[0]);
         close(request_pipe[1]);
+        close(result_pipe[0]);
+        close(result_pipe[1]);
         return -1;
     }
 
@@ -475,20 +404,21 @@ static pid_t create_child_for_task(const TaskRequest *task,
     }
 
     close(request_pipe[0]); /* The parent only writes requests. */
+    close(result_pipe[1]);  /* The parent only reads results. */
 
     printf("Parent %ld created worker %ld for task %d (%s).\n",
            (long)getpid(), (long)child_pid, task->id,
            task_type_name(task->type));
 
-    if (write_all(request_pipe[1], task, sizeof(*task)) != 0) {
+    if (write(request_pipe[1], task, sizeof(*task)) != (ssize_t)sizeof(*task)) {
         perror("Parent: cannot write to the request pipe");
     } else {
         printf("Parent %ld sent task %d to worker %ld through the request pipe.\n",
                (long)getpid(), task->id, (long)child_pid);
     }
+    close(request_pipe[1]); /* The task has been sent. */
 
-    /* Closing the write end now means later workers do not inherit it. */
-    close(request_pipe[1]);
+    *result_fd = result_pipe[0];
     return child_pid;
 }
 
@@ -502,9 +432,9 @@ static pid_t create_child_for_task(const TaskRequest *task,
  * table is not mixed with the menu text.
  */
 static void show_process_list(int task_id, ChildRecord children[],
-                              size_t *child_count, int result_fd)
+                              size_t *child_count)
 {
-    check_workers(children, child_count, result_fd, WNOHANG);
+    collect_children(children, child_count, WNOHANG);
 
     fflush(NULL);
     pid_t child_pid = fork();
@@ -534,10 +464,6 @@ static void show_process_list(int task_id, ChildRecord children[],
                (long)getpid());
         fflush(stdout);
 
-        /* The result pipe is marked close-on-exec, so ps does not inherit it.
-         * An ignored signal stays ignored across exec, so give ps the normal
-         * SIGPIPE behaviour back. */
-        signal(SIGPIPE, SIG_DFL);
         execvp(ps_args[0], ps_args);
 
         /* execvp() only returns if the program could not be started. */
@@ -549,35 +475,9 @@ static void show_process_list(int task_id, ChildRecord children[],
            (long)getpid(), (long)child_pid, task_id,
            task_type_name(TASK_PROCESS_LIST));
 
-    ChildRecord record = {child_pid, task_id, TASK_PROCESS_LIST};
+    ChildRecord record = {child_pid, task_id, TASK_PROCESS_LIST, -1};
     size_t count = 1;
     collect_children(&record, &count, 0);
-}
-
-/*
- * Creates the result pipe shared by all workers. Both ends are closed when a
- * child runs execvp(), and the read end is non-blocking so the parent can
- * check for results without waiting.
- */
-static int create_result_pipe(int result_pipe[2])
-{
-    if (pipe(result_pipe) < 0) {
-        perror("pipe");
-        return -1;
-    }
-
-    int read_flags = fcntl(result_pipe[0], F_GETFL);
-    if (read_flags < 0
-        || fcntl(result_pipe[0], F_SETFL, read_flags | O_NONBLOCK) < 0
-        || fcntl(result_pipe[0], F_SETFD, FD_CLOEXEC) < 0
-        || fcntl(result_pipe[1], F_SETFD, FD_CLOEXEC) < 0) {
-        perror("fcntl");
-        close(result_pipe[0]);
-        close(result_pipe[1]);
-        return -1;
-    }
-
-    return 0;
 }
 
 static void print_menu(void)
@@ -595,21 +495,9 @@ int main(void)
     ChildRecord children[MAX_CHILDREN];
     size_t child_count = 0;
     int next_task_id = 1;
-    int result_pipe[2];
 
     /* Print each line as soon as it is written, even when output is piped. */
     setvbuf(stdout, NULL, _IOLBF, 0);
-
-    /*
-     * If a worker ends before reading its request, writing to its pipe would
-     * raise SIGPIPE and stop the parent. Ignoring it makes write() fail with
-     * EPIPE instead, which the parent reports.
-     */
-    signal(SIGPIPE, SIG_IGN);
-
-    if (create_result_pipe(result_pipe) < 0) {
-        return EXIT_FAILURE;
-    }
 
     printf("Mini OS parent process started. PID: %ld | Parent PID (shell): %ld\n",
            (long)getpid(), (long)getppid());
@@ -618,8 +506,9 @@ int main(void)
         TaskRequest task = {0};
         long menu_choice = 0;
 
-        /* Read results and collect finished workers so none stays a zombie. */
-        check_workers(children, &child_count, result_pipe[0], WNOHANG);
+        /* Collect finished workers and read their results, so none stays a
+         * zombie. */
+        collect_children(children, &child_count, WNOHANG);
 
         print_menu();
         int choice_result = read_long("Choose an option: ", &menu_choice);
@@ -643,7 +532,7 @@ int main(void)
         task.type = (TaskType)menu_choice;
 
         if (task.type == TASK_PROCESS_LIST) {
-            show_process_list(task.id, children, &child_count, result_pipe[0]);
+            show_process_list(task.id, children, &child_count);
             ++next_task_id;
             continue;
         }
@@ -668,9 +557,11 @@ int main(void)
             continue;
         }
 
-        pid_t child_pid = create_child_for_task(&task, result_pipe);
+        int result_fd = -1;
+        pid_t child_pid = create_child_for_task(&task, &result_fd);
         if (child_pid > 0) {
-            children[child_count++] = (ChildRecord){child_pid, task.id, task.type};
+            children[child_count++] =
+                (ChildRecord){child_pid, task.id, task.type, result_fd};
             ++next_task_id;
 
             /* Give a quick task a moment to finish so its result and its
@@ -681,9 +572,7 @@ int main(void)
     }
 
     printf("Parent is waiting for %zu running worker process(es).\n", child_count);
-    check_workers(children, &child_count, result_pipe[0], 0);
-    close(result_pipe[0]);
-    close(result_pipe[1]);
+    collect_children(children, &child_count, 0);
     puts("All worker processes have finished and been collected.");
     return EXIT_SUCCESS;
 }

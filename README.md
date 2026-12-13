@@ -55,12 +55,13 @@ Starts three tasks, checks on them every 0.2 seconds, and prints a final report.
 Creates a new worker (child) process for every task you choose, and exchanges task information with it through pipes:
 
 ```text
-               request pipe (one per worker)
+               request pipe
   Parent ──── TaskRequest ───▶ Worker
-         ◀─── TaskResult ────  (one result pipe shared by all workers)
+         ◀─── TaskResult ────
+               result pipe
 ```
 
-The parent sends the task and its input through the worker's request pipe. The worker runs the task and sends the result back through the shared result pipe. The menu comes back without waiting for the worker to finish. Each time the menu is shown, the parent reads the results that have arrived, collects the workers that have finished, and prints their exit codes.
+Each worker has its own request pipe and result pipe. The parent sends the task and its input through the request pipe. The worker runs the task and sends the result back through the result pipe. The menu comes back without waiting for the worker to finish. Each time the menu is shown, the parent collects the workers that have finished, reads each one's result, and prints its exit code.
 
 ### Task Monitor
 
@@ -119,7 +120,6 @@ Result Reported
 * `waitpid()`
 * `getpid()` and `getppid()`
 * `pipe()`, `read()`, `write()` and `close()`
-* `fcntl()`
 
 ### Development
 
