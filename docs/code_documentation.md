@@ -11,7 +11,7 @@ This document explains what each file does, one block of code at a time.
 | [`include/process_execution.h`](../include/process_execution.h) | Declares `execute_task()` for the Batch Monitor |
 | [`src/batch_monitor/process_execution.c`](../src/batch_monitor/process_execution.c) | Creates a child process and runs a command in it with `execvp()` |
 | [`src/batch_monitor/main.c`](../src/batch_monitor/main.c) | Starts three tasks, monitors them, and prints a report |
-| [`src/interactive_demo/child_process_tasks.c`](../src/interactive_demo/child_process_tasks.c) | Shows a menu, runs each chosen task in a child process, and collects every finished child |
+| [`src/interactive_demo/child_process_tasks.c`](../src/interactive_demo/child_process_tasks.c) | Shows a menu, sends each chosen task to a worker process through a pipe, receives the result through a second pipe, and collects every finished worker |
 | [`src/task_monitoring/task_monitoring.c`](../src/task_monitoring/task_monitoring.c) | Starts two children and prints the status of each |
 | [`data/word_count_sample.txt`](../data/word_count_sample.txt) | Sample text for the word count task |
 | [`docs/expected_output.txt`](expected_output.txt) | Example output of an interactive session |
@@ -29,6 +29,8 @@ Batch Monitor
 
 Interactive Menu
     child_process_tasks.c  (works on its own, can read word_count_sample.txt)
+        parent ──request pipe──▶ worker
+        parent ◀──result pipe──  worker
 
 Task Monitor
     task_monitoring.c      (works on its own)
@@ -51,6 +53,13 @@ Task Monitor
 | `_exit()` | Ends a process immediately, without writing out buffered text |
 | **Exit code** | A number a process returns when it ends; `0` means success |
 | **Signal** | A message sent to a process, for example `SIGTERM` asks it to stop |
+| **IPC** | Inter-process communication: ways for separate processes to exchange data |
+| **File descriptor** | A small number a process uses to refer to an open file or pipe end |
+| `pipe()` | Creates a one-way channel and returns two file descriptors: `[0]` to read and `[1]` to write. A child made by `fork()` inherits both |
+| `PIPE_BUF` | The largest write to a pipe that is guaranteed to be atomic: never split or mixed with another process's write |
+| `O_NONBLOCK` | A file flag: `read()` returns at once with `EAGAIN` instead of waiting when no data is ready |
+| `FD_CLOEXEC` | Close-on-exec: the file descriptor is closed automatically when the process runs `execvp()` |
+| `SIGPIPE` | The signal sent to a process that writes to a pipe nobody can read from any more |
 
 ---
 
@@ -378,62 +387,57 @@ The program returns failure if anything went wrong: an error, a failed task or a
 
 ## 4. `src/interactive_demo/child_process_tasks.c`
 
-A menu program. Each chosen task runs in a new child process. The parent collects every finished child, so no zombies are left while the menu is open.
+A menu program. Each chosen task runs in a new worker (child) process. Task information travels between the parent and its workers through pipes, which is a form of inter-process communication (IPC). The parent also collects every finished worker, so no zombies are left while the menu is open.
 
-### File comment (lines 1–12)
+### How the pipes are arranged
 
-```c
-/*
- * File: child_process_tasks.c
- * Project: Mini OS Task Manager
- * Topic: Processes and System Calls
- * Task: Create child processes to execute independent tasks
- *
- * The parent displays a menu and creates one child process for every selected
- * task. The child independently performs Sum, Factorial, or Word Count and
- * reports the result through its exit code. The parent collects every finished
- * child with waitpid() each time the menu is shown, so no zombie processes are
- * left behind while the menu is running.
- */
+```text
+               request pipe (one per worker)
+  Parent ──── TaskRequest ───▶ Worker
+         ◀─── TaskResult ────  (one result pipe shared by all workers)
 ```
 
-Describes the file and its purpose.
-### Headers and limits (lines 14–29)
+| Pipe | Created | Written by | Read by | Closed |
+| --- | --- | --- | --- | --- |
+| Request pipe | Once per task, just before `fork()` | Parent | That worker only | Parent closes its write end right after sending; the worker closes its read end after reading |
+| Result pipe | Once, when the program starts | Every worker | Parent | At program exit |
+
+A pipe has a read end and a write end. After `fork()`, both processes hold both ends, so each closes the end it does not use. If a writer's end stayed open in the wrong process, a reader could wait forever for data that never comes.
+
+### File comment (lines 1–19)
+
+The comment states the task and draws the two pipes, so a reader sees the design before the code.
+
+### Headers and limits (lines 21–42)
 
 ```c
 #define _POSIX_C_SOURCE 200809L
 
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-
+#include <signal.h>
+...
 #define MAX_CHILDREN 64
 #define INPUT_LENGTH 512
 #define FILE_PATH_LENGTH 256
+#define RESULT_MESSAGE_LENGTH 192
+
+/* Linux and macOS both hold at least this many bytes in a pipe. */
+#define MIN_PIPE_CAPACITY 16384
 ```
 
-- `_POSIX_C_SOURCE` makes POSIX features such as `fork()` and `waitpid()` available when compiling with `-std=c11`.
-- The headers provide character checks, error numbers, number limits, input and output, text functions, process functions and `nanosleep()`.
-- `MAX_CHILDREN`: at most 64 children can be running at the same time.
-- `INPUT_LENGTH`: the buffer size for typed numbers.
-- `FILE_PATH_LENGTH`: the buffer size for a file path.
-### Data types (lines 31–50)
+- `fcntl.h` provides `fcntl()`, used to make the result pipe non-blocking and close-on-exec.
+- `limits.h` provides `PIPE_BUF`, the largest write the system guarantees is atomic.
+- `signal.h` provides `signal()`, used to ignore `SIGPIPE`.
+- `unistd.h` (also included) provides `pipe()`, `read()`, `write()` and `close()`.
+- `MIN_PIPE_CAPACITY` is how much data a pipe can hold on Linux and macOS before a writer has to wait.
+
+### Messages (lines 44–67)
 
 ```c
-typedef enum {
-    TASK_SUM = 1,
-    TASK_FACTORIAL = 2,
-    TASK_WORD_COUNT = 3,
-    TASK_PROCESS_LIST = 4
-} TaskType;
-
+/* Message sent from the parent to a worker through the request pipe. */
 typedef struct {
     int id;
     TaskType type;
@@ -441,561 +445,354 @@ typedef struct {
     char file_path[FILE_PATH_LENGTH];
 } TaskRequest;
 
-/* What the parent remembers about a child that has not been collected yet. */
+/* Message sent from a worker to the parent through the result pipe. */
 typedef struct {
-    pid_t pid;
     int task_id;
     TaskType type;
-} ChildRecord;
+    pid_t worker_pid;
+    int succeeded;                          /* 1 if the task worked, 0 if not */
+    unsigned long long value;               /* sum, factorial, or word count */
+    char message[RESULT_MESSAGE_LENGTH];    /* what was computed, or the error */
+} TaskResult;
 ```
 
-- `TaskType` gives each task a name matching its menu number.
-- `TaskRequest` groups everything about one task: its ID, type, number (for sum and factorial) and file path (for word count).
-- `ChildRecord` is what the parent remembers about a child that is still running: its PID, task ID and type. A record is removed once the child is collected.
-### `task_type_name()` (lines 52–66)
+- `TaskRequest` is the task the parent sends: its ID, its type, and the number or file path it needs.
+- `TaskResult` is what a worker sends back: which task and worker it came from, whether it worked, the computed value, and a short text. On success the text says what was computed (`sum from 1 to 100`). On failure it says why (`factorial input must be between 0 and 20.`).
+- Both have a fixed size, so each message is sent and received as one `write()` and one `read()` of `sizeof` bytes.
+
+Before IPC, the result could only come back as the exit code, which holds 0 to 255. A value such as `20! = 2432902008176640000` could not fit, so the pipe is what lets the parent receive the real answer.
+
+### Size checks (lines 69–82)
 
 ```c
-static const char *task_type_name(TaskType type)
-{
-    switch (type) {
-    case TASK_SUM:
-        return "SUM";
-    case TASK_FACTORIAL:
-        return "FACTORIAL";
-    case TASK_WORD_COUNT:
-        return "WORD_COUNT";
-    case TASK_PROCESS_LIST:
-        return "PROCESS_LIST";
-    default:
-        return "UNKNOWN";
-    }
-}
+_Static_assert(sizeof(TaskResult) <= PIPE_BUF,
+               "TaskResult must fit in one atomic pipe write");
+
+_Static_assert(sizeof(TaskResult) * MAX_CHILDREN <= MIN_PIPE_CAPACITY,
+               "results of all workers must fit in the result pipe");
 ```
 
-Turns a task type into text for printing.
-### `calculate_sum()` (lines 68–88)
+`_Static_assert` stops the build if the condition is false.
+
+- **Atomic writes.** All workers write to the same result pipe. POSIX guarantees that a write of at most `PIPE_BUF` bytes (512 on macOS, 4096 on Linux) is never split or mixed with another process's write. `TaskResult` is 216 bytes, so two workers' results can never be interleaved.
+- **No deadlock at exit.** When the program exits, the parent waits for running workers before reading their results. If the pipe were full, a worker would block in `write()` and never exit, and the parent would wait forever. 64 results of 216 bytes fit in 16 KiB, so this cannot happen.
+
+### `ChildRecord` and `task_type_name()` (lines 84–105)
+
+`ChildRecord` is what the parent remembers about a worker it has not collected yet: its PID, task ID and task type. `task_type_name()` turns a `TaskType` into text such as `"SUM"` for printing.
+
+### `write_all()` (lines 107–126)
 
 ```c
-static int calculate_sum(long number)
+static int write_all(int fd, const void *data, size_t size)
 {
-    long long sum = 0;
+    const char *bytes = data;
 
-    if (number < 1) {
-        fprintf(stderr, "Child: N must be a positive number.\n");
-        return EXIT_FAILURE;
-    }
+    while (size > 0) {
+        ssize_t written = write(fd, bytes, size);
 
-    for (long value = 1; value <= number; ++value) {
-        if (sum > LLONG_MAX - value) {
-            fprintf(stderr, "Child: sum overflow detected.\n");
-            return EXIT_FAILURE;
+        if (written < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
         }
-        sum += value;
+        bytes += written;
+        size -= (size_t)written;
     }
 
-    printf("Child %ld: sum from 1 to %ld = %lld\n",
-           (long)getpid(), number, sum);
-    return EXIT_SUCCESS;
-}
-```
-
-Adds the numbers from 1 to N. It rejects values below 1. Before each addition it checks that the total will not become too large for a `long long` (overflow).
-### `calculate_factorial()` (lines 90–106)
-
-```c
-static int calculate_factorial(long number)
-{
-    unsigned long long result = 1;
-
-    if (number < 0 || number > 20) {
-        fprintf(stderr, "Child: factorial input must be between 0 and 20.\n");
-        return EXIT_FAILURE;
-    }
-
-    for (long value = 2; value <= number; ++value) {
-        result *= (unsigned long long)value;
-    }
-
-    printf("Child %ld: factorial of %ld = %llu\n",
-           (long)getpid(), number, result);
-    return EXIT_SUCCESS;
-}
-```
-
-Multiplies the numbers from 2 to N. Only 0 to 20 is allowed, because 21 factorial is too large to store. The factorial of 0 or 1 is 1.
-### `count_words()`: open the file (lines 108–119)
-
-```c
-static int count_words(const char *file_path)
-{
-    FILE *file = fopen(file_path, "r");
-    unsigned long word_count = 0;
-    int inside_word = 0;
-    int character;
-
-    if (file == NULL) {
-        fprintf(stderr, "Child: cannot open '%s': %s\n",
-                file_path, strerror(errno));
-        return EXIT_FAILURE;
-    }
-```
-
-Opens the file for reading and sets up the counters. If the file cannot be opened, it prints the reason.
-### `count_words()`: count (lines 121–140)
-
-```c
-    while ((character = fgetc(file)) != EOF) {
-        if (isspace((unsigned char)character)) {
-            inside_word = 0;
-        } else if (!inside_word) {
-            inside_word = 1;
-            ++word_count;
-        }
-    }
-
-    if (ferror(file)) {
-        fprintf(stderr, "Child: error while reading '%s'.\n", file_path);
-        fclose(file);
-        return EXIT_FAILURE;
-    }
-
-    fclose(file);
-    printf("Child %ld: file '%s' contains %lu words.\n",
-           (long)getpid(), file_path, word_count);
-    return EXIT_SUCCESS;
-}
-```
-
-It reads one character at a time. A new word is counted when a non-space character follows a space (or starts the file). It then checks for a reading error, closes the file and prints the total.
-### `execute_task()` (lines 142–159)
-
-```c
-static int execute_task(const TaskRequest *task)
-{
-    printf("Child %ld started task %d (%s). Parent PID: %ld\n",
-           (long)getpid(), task->id, task_type_name(task->type),
-           (long)getppid());
-
-    switch (task->type) {
-    case TASK_SUM:
-        return calculate_sum(task->number);
-    case TASK_FACTORIAL:
-        return calculate_factorial(task->number);
-    case TASK_WORD_COUNT:
-        return count_words(task->file_path);
-    default:
-        fprintf(stderr, "Child: unknown task type.\n");
-        return EXIT_FAILURE;
-    }
-}
-```
-
-This runs inside the child. It prints the child's PID (`getpid()`) and its parent's PID (`getppid()`), then calls the function for the chosen task. The return value becomes the child's exit code, which the parent reads later with `waitpid()`. This is a different function from the Batch Monitor's `execute_task()`.
-### `read_line()` (lines 161–185)
-
-```c
-/*
- * Reads one line into destination. Returns 1 on success, 0 if the line was
- * too long (the rest of it is discarded), and -1 at end of input.
- */
-static int read_line(char *destination, size_t destination_size)
-{
-    if (fgets(destination, (int)destination_size, stdin) == NULL) {
-        return -1;
-    }
-
-    size_t length = strcspn(destination, "\n");
-    if (destination[length] == '\n') {
-        destination[length] = '\0';
-        return 1;
-    }
-    if (feof(stdin)) {
-        return 1;
-    }
-
-    /* No newline: the line did not fit. Throw away the rest of it. */
-    int character;
-    while ((character = getchar()) != '\n' && character != EOF) {
-    }
     return 0;
 }
 ```
 
-Reads one whole line of input.
+`write()` may write fewer bytes than asked, or be interrupted by a signal (`EINTR`). This loop keeps writing until the whole message is sent, and returns `-1` on a real error.
 
-- `fgets()` reads up to the size of the buffer, and the newline is removed.
-- If there is no newline, the line was too long. The rest of it is read and thrown away, so it is not taken as the answer to the next prompt.
-
-| Return value | Meaning |
-| --- | --- |
-| `1` | A line was read |
-| `0` | The line was too long |
-| `-1` | End of input |
-### `read_long()` (lines 187–212)
+### `read_all()` (lines 128–153)
 
 ```c
-static int read_long(const char *prompt, long *value)
+static int read_all(int fd, void *data, size_t size)
 {
-    char input[INPUT_LENGTH];
-    char *end = NULL;
+    char *bytes = data;
+    size_t total = 0;
 
-    printf("%s", prompt);
-    int line_result = read_line(input, sizeof(input));
-    if (line_result <= 0) {
-        return line_result;
-    }
+    while (total < size) {
+        ssize_t received = read(fd, bytes + total, size - total);
 
-    errno = 0;
-    *value = strtol(input, &end, 10);
-    if (errno != 0 || end == input) {
-        return 0;
-    }
-
-    while (*end != '\0') {
-        if (*end != ' ' && *end != '\t') {
+        if (received == 0) {
             return 0;
         }
-        ++end;
+        ...
+        total += (size_t)received;
     }
 
     return 1;
 }
 ```
 
-Reads a whole number safely.
+The reading partner of `write_all()`. It reads until a whole message has arrived. `read()` returning `0` means end of file: every write end of the pipe was closed before the message was complete.
 
-- `read_line()` reads the line.
-- `strtol()` converts it to a number, and `end` points to the text left over.
-- Only spaces and tabs may follow the number.
+### The task functions (lines 155–234)
 
-| Return value | Meaning |
-| --- | --- |
-| `1` | Valid number |
-| `0` | Invalid input |
-| `-1` | End of input |
-### `read_file_path()` (lines 214–222)
+`calculate_sum()`, `calculate_factorial()` and `count_words()` each take a `TaskResult *` and fill it in instead of printing:
 
 ```c
-static int read_file_path(char *destination, size_t destination_size)
-{
-    printf("Enter the text file path: ");
-    if (read_line(destination, destination_size) != 1) {
-        return 0;
-    }
+    result->succeeded = 1;
+    result->value = sum;
+    snprintf(result->message, sizeof(result->message),
+             "sum from 1 to %ld", number);
+```
 
-    return destination[0] != '\0';
+- On success they set `succeeded`, `value` and a description.
+- On failure they leave `succeeded` at `0` and put the reason in `message`. Examples: `N` less than 1, a sum that would overflow, a factorial input outside 0 to 20, or a file that cannot be opened (the reason comes from `strerror(errno)`).
+- `snprintf()` never writes past the end of `message`. The `%.120s` and `%.150s` formats shorten a long file path so the text always fits.
+
+### `execute_task()` (lines 236–259)
+
+```c
+static void execute_task(const TaskRequest *task, TaskResult *result)
+{
+    memset(result, 0, sizeof(*result));
+    result->task_id = task->id;
+    result->type = task->type;
+    result->worker_pid = getpid();
+
+    switch (task->type) {
+    case TASK_SUM:
+        calculate_sum(task->number, result);
+        break;
+    ...
+```
+
+Clears the result, records which task and worker it belongs to, and calls the right task function.
+
+### `run_worker()` (lines 261–291)
+
+```c
+static void run_worker(int request_fd, int result_fd)
+{
+    TaskRequest task;
+    TaskResult result;
+
+    if (read_all(request_fd, &task, sizeof(task)) != 1) {
+        fprintf(stderr, "Worker %ld: no task received from the parent.\n",
+                (long)getpid());
+        _exit(EXIT_FAILURE);
+    }
+    close(request_fd);
+
+    printf("Worker %ld received task %d (%s) from parent %ld through the request pipe.\n",
+           ...);
+
+    execute_task(&task, &result);
+
+    if (write_all(result_fd, &result, sizeof(result)) != 0) {
+        perror("Worker: cannot write to the result pipe");
+        _exit(EXIT_FAILURE);
+    }
+    close(result_fd);
+
+    fflush(NULL);
+    _exit(result.succeeded ? EXIT_SUCCESS : EXIT_FAILURE);
 }
 ```
 
-Reads a file path. It returns false if nothing was entered or the path was too long.
-### `report_child_exit()` (lines 224–240)
+Everything a worker does after `fork()`:
 
-```c
-/* Prints how a collected child ended, using the status from waitpid(). */
-static void report_child_exit(const ChildRecord *child, int status)
-{
-    if (WIFEXITED(status)) {
-        int exit_code = WEXITSTATUS(status);
+1. Waits on its request pipe until the parent's `TaskRequest` arrives, then closes that pipe.
+2. Runs the task.
+3. Sends the `TaskResult` through the shared result pipe.
+4. Exits with `0` if the task worked and `1` if it failed, so the exit code still matches the result.
 
-        printf("Parent %ld collected child %ld (task %d, %s): %s, exit code %d.\n",
-               (long)getpid(), (long)child->pid, child->task_id,
-               task_type_name(child->type),
-               exit_code == EXIT_SUCCESS ? "COMPLETED" : "FAILED",
-               exit_code);
-    } else if (WIFSIGNALED(status)) {
-        printf("Parent %ld collected child %ld (task %d, %s): TERMINATED by signal %d.\n",
-               (long)getpid(), (long)child->pid, child->task_id,
-               task_type_name(child->type), WTERMSIG(status));
-    }
-}
+### Input helpers (lines 293–354)
+
+`read_line()`, `read_long()` and `read_file_path()` read and check what the user types. They have not changed:
+
+- `read_line()` reads one line and discards the rest of a line that is too long.
+- `read_long()` accepts only a whole number, optionally followed by spaces.
+- `read_file_path()` rejects an empty path.
+
+### `report_task_result()` (lines 356–368)
+
+Prints a result the parent received, for example:
+
+```text
+Parent 4200 received from worker 4201 through the result pipe (task 1, SUM): sum from 1 to 100 = 5050
+Parent 4200 received from worker 4203 through the result pipe (task 3, FACTORIAL): FAILED, factorial input must be between 0 and 20.
 ```
 
-Prints how a collected child ended, using the status that `waitpid()` filled in.
-
-- `WIFEXITED` and `WEXITSTATUS`: the child ended normally. Exit code `0` is reported as `COMPLETED`, anything else as `FAILED`.
-- `WIFSIGNALED` and `WTERMSIG`: a signal stopped the child, reported as `TERMINATED`.
-### `collect_children()` (lines 242–274)
+### `receive_results()` (lines 370–398)
 
 ```c
-/*
- * Collects children from the list with waitpid().
- * options == WNOHANG: collect only children that have already finished and
- *                     return at once (used while the menu is running).
- * options == 0:       block until every child has finished (used at exit).
- * Collected children are removed from the list, so it only holds live ones.
- */
-static void collect_children(ChildRecord children[], size_t *child_count,
-                             int options)
+static void receive_results(int result_fd)
 {
-    size_t index = 0;
+    for (;;) {
+        TaskResult result;
+        ssize_t received = read(result_fd, &result, sizeof(result));
 
-    while (index < *child_count) {
-        int status = 0;
-        pid_t result = waitpid(children[index].pid, &status, options);
-
-        if (result == 0) {
-            ++index; /* Still running: check it again next time. */
+        if (received == (ssize_t)sizeof(result)) {
+            report_task_result(&result);
             continue;
         }
-        if (result < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            perror("waitpid");
-        } else {
-            report_child_exit(&children[index], status);
+        if (received < 0 && errno == EINTR) {
+            continue;
         }
-
-        /* Remove the collected child by moving the last one into its slot. */
-        children[index] = children[--(*child_count)];
+        if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            return; /* The pipe is empty. */
+        }
+        ...
+        return;
     }
 }
 ```
 
-Collects children with `waitpid()` and removes them from the list.
+Reads and prints every result waiting in the result pipe. The read end is non-blocking (see `create_result_pipe()`), so when the pipe is empty `read()` fails at once with `EAGAIN` instead of waiting. The menu never freezes while workers are still running.
 
-| `options` | Used | Behaviour |
-| --- | --- | --- |
-| `WNOHANG` | Every time the menu is shown | Collects only children that have already ended. `waitpid()` returns `0` for a child that is still running, and that child is checked again next time. The menu never waits. |
-| `0` | When the program exits, and for the `ps` child | Waits until each child ends. |
+Every worker writes one whole `TaskResult` atomically, so each `read()` of `sizeof(result)` bytes returns exactly one message.
 
-If the wait is interrupted (`EINTR`), it tries again. A collected child is removed by moving the last record into its place, so the list only holds children that are still running.
+### `report_child_exit()` and `collect_children()` (lines 400–450)
 
-Because finished children are collected every time the menu comes back, none of them stays a zombie while the program runs.
-### `create_child_for_task()` (lines 276–296)
+These have not changed. `collect_children()` calls `waitpid()` for every worker in the list:
+
+- With `WNOHANG` it only collects workers that have already ended. This is used while the menu is running.
+- With `0` it waits for all of them. This is used at exit.
+
+`report_child_exit()` prints how each worker ended: its exit code, or the signal that stopped it.
+
+### `check_workers()` (lines 452–463)
 
 ```c
-static pid_t create_child_for_task(const TaskRequest *task)
+static void check_workers(ChildRecord children[], size_t *child_count,
+                          int result_fd, int options)
 {
-    fflush(NULL);
-    pid_t child_pid = fork();
+    receive_results(result_fd);
+    collect_children(children, child_count, options);
+    receive_results(result_fd);
+}
+```
 
-    if (child_pid < 0) {
-        perror("fork");
+Combines the two jobs. Results are read before and after collecting. A worker writes its result before it exits, so once `waitpid()` has collected a worker, its result is certainly in the pipe and the second read picks it up.
+
+### `create_child_for_task()` (lines 465–511)
+
+```c
+    int request_pipe[2];
+
+    if (pipe(request_pipe) < 0) {
+        perror("pipe");
         return -1;
     }
 
-    if (child_pid == 0) {
-        int result = execute_task(task);
-        fflush(NULL);
-        _exit(result);
-    }
-
-    printf("Parent %ld created child %ld for task %d (%s).\n",
-           (long)getpid(), (long)child_pid, task->id,
-           task_type_name(task->type));
-    return child_pid;
-}
-```
-
-- `fflush(NULL)` writes waiting output before `fork()`.
-- The child runs the task, writes its output and ends with `_exit()`, passing the task's result as its exit code.
-- The parent prints a message and returns the child's PID without waiting.
-
-Parent and child run at the same time, so their messages can appear in any order.
-### `show_process_list()` (lines 298–354)
-
-```c
-/*
- * Menu option 4. A child replaces itself with the system "ps" program using
- * execvp(). The table lists the parent, every task child still running, and
- * the ps child itself. The PPID column shows the parent-child relationship,
- * and the STAT column shows that no finished task was left as a zombie
- * (state Z), because finished children are collected before ps runs.
- * The parent waits for this child before showing the menu again so that the
- * table is not mixed with the menu text.
- */
-static void show_process_list(int task_id, ChildRecord children[],
-                              size_t *child_count)
-{
-    collect_children(children, child_count, WNOHANG);
-
     fflush(NULL);
     pid_t child_pid = fork();
-
-    if (child_pid < 0) {
-        perror("fork");
-        return;
-    }
-
+    ...
     if (child_pid == 0) {
-        /* Build "parent,self,child1,child2,..." for ps -p. */
-        char pid_list[(MAX_CHILDREN + 2) * 24];
-        int length = snprintf(pid_list, sizeof(pid_list), "%ld,%ld",
-                              (long)getppid(), (long)getpid());
-
-        for (size_t i = 0; i < *child_count; ++i) {
-            length += snprintf(pid_list + length, sizeof(pid_list) - (size_t)length,
-                               ",%ld", (long)children[i].pid);
-        }
-
-        char *ps_args[] = {"ps", "-o", "pid,ppid,stat,comm", "-p", pid_list, NULL};
-
-        printf("Child %ld started task %d (%s). Parent PID: %ld\n",
-               (long)getpid(), task_id, task_type_name(TASK_PROCESS_LIST),
-               (long)getppid());
-        printf("Child %ld: replacing itself with 'ps' using execvp().\n\n",
-               (long)getpid());
-        fflush(stdout);
-
-        execvp(ps_args[0], ps_args);
-
-        /* execvp() only returns if the program could not be started. */
-        perror("execvp");
-        _exit(127);
+        close(request_pipe[1]); /* The worker only reads requests. */
+        close(result_pipe[0]);  /* The worker only writes results. */
+        run_worker(request_pipe[0], result_pipe[1]);
     }
 
-    printf("Parent %ld created child %ld for task %d (%s).\n",
-           (long)getpid(), (long)child_pid, task_id,
-           task_type_name(TASK_PROCESS_LIST));
+    close(request_pipe[0]); /* The parent only writes requests. */
+    ...
+    if (write_all(request_pipe[1], task, sizeof(*task)) != 0) {
+        perror("Parent: cannot write to the request pipe");
+    } else {
+        printf("Parent %ld sent task %d to worker %ld through the request pipe.\n", ...);
+    }
 
-    ChildRecord record = {child_pid, task_id, TASK_PROCESS_LIST};
-    size_t count = 1;
-    collect_children(&record, &count, 0);
-}
+    /* Closing the write end now means later workers do not inherit it. */
+    close(request_pipe[1]);
+    return child_pid;
 ```
 
-Menu option 4. It shows the process table with `fork()`, `execvp()` and `waitpid()` working together.
+- `pipe()` creates a new request pipe. `request_pipe[0]` is the read end and `request_pipe[1]` the write end.
+- After `fork()`, the worker closes the ends it does not use and runs `run_worker()`, which never returns.
+- The parent closes the request read end, sends the `TaskRequest`, and closes the write end. Because it is closed before the next `fork()`, a later worker never holds another worker's request pipe.
 
-1. It first collects any finished children with `WNOHANG`.
-2. `fork()` creates a child.
-3. The child builds a comma-separated list of PIDs: its parent (`getppid()`), itself (`getpid()`), and every task child still running.
-4. The child replaces itself with the system `ps` program using `execvp()`. `ps -o pid,ppid,stat,comm -p <list>` prints the PID, parent PID, state and name of each listed process.
-5. If `execvp()` fails, the child prints an error and exits with `127`.
-6. The parent waits for this child (`options` = `0`), so the table is printed before the menu comes back, and then reports its exit status.
+### `show_process_list()` (lines 513–573)
 
-In the table, the PPID of every child equals the parent's PID, and no row has state `Z` (zombie).
-### `print_menu()` (lines 356–364)
+Menu option 4. It works as before: a child replaces itself with `ps` using `execvp()`, and the parent waits for it. Two lines changed:
+
+- It first calls `check_workers()`, so finished workers are collected and their results printed before the table is shown.
+- Before `execvp()`, the child calls `signal(SIGPIPE, SIG_DFL)`. An ignored signal stays ignored after `exec`, so this gives `ps` the normal behaviour back.
+
+`ps` sends no message, so it does not use a pipe. The result pipe is marked close-on-exec, so `ps` does not inherit it.
+
+### `create_result_pipe()` (lines 575–599)
 
 ```c
-static void print_menu(void)
-{
-    puts("\n=== Mini OS Independent Task Demo ===");
-    puts("1. Calculate sum from 1 to N");
-    puts("2. Calculate factorial");
-    puts("3. Count words in a text file");
-    puts("4. Show process list (runs 'ps' with execvp)");
-    puts("0. Exit");
-}
+    if (pipe(result_pipe) < 0) {
+        perror("pipe");
+        return -1;
+    }
+
+    int read_flags = fcntl(result_pipe[0], F_GETFL);
+    if (read_flags < 0
+        || fcntl(result_pipe[0], F_SETFL, read_flags | O_NONBLOCK) < 0
+        || fcntl(result_pipe[0], F_SETFD, FD_CLOEXEC) < 0
+        || fcntl(result_pipe[1], F_SETFD, FD_CLOEXEC) < 0) {
+        ...
 ```
 
-Prints the menu.
-### `main()`: start (lines 366–376)
+Creates the shared result pipe once:
+
+- `O_NONBLOCK` on the read end lets `receive_results()` check for results without waiting.
+- `FD_CLOEXEC` on both ends means a program started with `execvp()` (here `ps`) does not inherit them. Workers made by `fork()` alone still have them.
+
+### `main()`: start (lines 611–633)
 
 ```c
-int main(void)
-{
-    ChildRecord children[MAX_CHILDREN];
-    size_t child_count = 0;
-    int next_task_id = 1;
-
-    /* Print each line as soon as it is written, even when output is piped. */
     setvbuf(stdout, NULL, _IOLBF, 0);
 
-    printf("Mini OS parent process started. PID: %ld | Parent PID (shell): %ld\n",
-           (long)getpid(), (long)getppid());
+    signal(SIGPIPE, SIG_IGN);
+
+    if (create_result_pipe(result_pipe) < 0) {
+        return EXIT_FAILURE;
+    }
 ```
 
-Creates the list of running children and the task counter. `setvbuf()` prints each line as soon as it is written. The parent then prints its own PID and the PID of the shell that started it.
-### `main()`: collect and read the choice (lines 378–401)
+- Output is printed line by line.
+- `SIGPIPE` is ignored. If a worker ended before reading its request, writing to its pipe would otherwise raise `SIGPIPE` and stop the parent. With it ignored, `write()` fails with `EPIPE` and the parent prints an error instead.
+- The result pipe is created before any worker, so every worker inherits it.
+
+### `main()`: read results, collect, and read the choice (lines 635–658)
+
+At the top of every loop, `check_workers(..., WNOHANG)` prints any results that have arrived and collects finished workers, so none stays a zombie. The parent then shows the menu and reads a choice. It stops on `0` or end of input, asks again after invalid input, and rejects any number outside 1 to 4.
+
+### `main()`: process list and running limit (lines 660–672)
+
+Gives the task an ID. Option 4 shows the process table straight away. For the other tasks, the parent refuses a new one if 64 workers are already running.
+
+### `main()`: collect task details (lines 674–687)
+
+Asks for the input the chosen task needs and stores it in the `TaskRequest`. Invalid input returns to the menu.
+
+### `main()`: create the worker (lines 689–699)
 
 ```c
-    for (;;) {
-        TaskRequest task = {0};
-        long menu_choice = 0;
-
-        /* Collect any child that has finished so it does not stay a zombie. */
-        collect_children(children, &child_count, WNOHANG);
-
-        print_menu();
-        int choice_result = read_long("Choose an option: ", &menu_choice);
-
-        if (choice_result < 0) {
-            break;
-        }
-        if (choice_result == 0) {
-            puts("Invalid input. Please enter a number.");
-            continue;
-        }
-        if (menu_choice == 0) {
-            break;
-        }
-        if (menu_choice < TASK_SUM || menu_choice > TASK_PROCESS_LIST) {
-            puts("Unknown menu option.");
-            continue;
-        }
-```
-
-At the top of every loop the parent collects finished children with `WNOHANG`, so they do not stay as zombies. It then shows the menu and reads a choice. It stops on `0` or end of input, asks again after invalid input, and rejects any number outside 1 to 4 before turning it into a `TaskType`.
-### `main()`: process list and running limit (lines 403–415)
-
-```c
-        task.id = next_task_id;
-        task.type = (TaskType)menu_choice;
-
-        if (task.type == TASK_PROCESS_LIST) {
-            show_process_list(task.id, children, &child_count);
-            ++next_task_id;
-            continue;
-        }
-
-        if (child_count == MAX_CHILDREN) {
-            puts("Too many tasks are still running. Try again when some finish.");
-            continue;
-        }
-```
-
-Gives the task an ID. Option 4 shows the process table straight away. For the other tasks, the parent refuses a new one if 64 children are already running.
-### `main()`: collect task details (lines 417–430)
-
-```c
-        if (task.type == TASK_SUM) {
-            if (read_long("Enter a positive N: ", &task.number) != 1) {
-                puts("Invalid number.");
-                continue;
-            }
-        } else if (task.type == TASK_FACTORIAL) {
-            if (read_long("Enter N (0-20): ", &task.number) != 1) {
-                puts("Invalid number.");
-                continue;
-            }
-        } else if (!read_file_path(task.file_path, sizeof(task.file_path))) {
-            puts("Invalid file path.");
-            continue;
-        }
-```
-
-Asks for the input the chosen task needs. Invalid input returns to the menu.
-### `main()`: create the child (lines 432–442)
-
-```c
-        pid_t child_pid = create_child_for_task(&task);
+        pid_t child_pid = create_child_for_task(&task, result_pipe);
         if (child_pid > 0) {
             children[child_count++] = (ChildRecord){child_pid, task.id, task.type};
             ++next_task_id;
 
-            /* Give a quick task a moment to finish so its output and its
-             * collection appear before the menu. Long tasks keep running. */
             struct timespec pause = {0, 100000000};
             nanosleep(&pause, NULL);
         }
-    }
 ```
 
-Creates the child and saves a record of it. The task ID only increases when a child was created.
+Creates the worker, which receives its task through the request pipe, and saves a record of it. The parent pauses for 0.1 seconds. A quick task finishes in that time, so its result and its `collected` line print before the menu comes back. A long task keeps running, and its result is read on a later menu round.
 
-The parent then pauses for 0.1 seconds with `nanosleep()`. A quick task such as a small sum finishes in that time, so its result and its `collected` line are printed before the menu comes back. A long task keeps running in the background, because the parent does not wait for it.
-### `main()`: finish (lines 444–448)
+### `main()`: finish (lines 701–707)
 
 ```c
-    printf("Parent is waiting for %zu running child process(es).\n", child_count);
-    collect_children(children, &child_count, 0);
-    puts("All child processes have finished and been collected.");
+    printf("Parent is waiting for %zu running worker process(es).\n", child_count);
+    check_workers(children, &child_count, result_pipe[0], 0);
+    close(result_pipe[0]);
+    close(result_pipe[1]);
+    puts("All worker processes have finished and been collected.");
     return EXIT_SUCCESS;
-}
 ```
 
-After the loop, the parent waits for every child still running and reports how each one ended, then exits. No child is left behind.
+The parent waits for every worker still running, prints their results, closes the result pipe, and exits. No worker is left behind.
 
 ---
 

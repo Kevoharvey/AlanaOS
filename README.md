@@ -9,7 +9,7 @@
 
 ## 📌 Overview
 
-**AlanaOS** is a command-line task manager written in C. It shows how a parent process creates child processes, lets them run on their own, and collects the way each one ends.
+**AlanaOS** is a command-line task manager written in C. It shows how a parent process creates child processes, exchanges task information with them through pipes, lets them run on their own, and collects the way each one ends.
 
 It includes three small programs: a **Batch Monitor**, an **Interactive Menu**, and a **Task Monitor**.
 
@@ -28,6 +28,7 @@ The goal of AlanaOS is to make the **process lifecycle** easy to see: creating a
 * 🌱 **Child process creation with `fork()`**
 * ⚙️ **Command execution with `execvp()`**
 * 👀 **Non-blocking monitoring with `waitpid()` and `WNOHANG`**
+* 📨 **Task requests and results exchanged through pipes (IPC)**
 * 🚦 **Detection of completed, failed, and terminated tasks**
 * 📋 **Final report with task counts**
 * 🖥️ **Interactive menu for choosing tasks**
@@ -51,7 +52,15 @@ Starts three tasks, checks on them every 0.2 seconds, and prints a final report.
 
 ### Interactive Menu
 
-Creates a new child process for every task you choose. The menu comes back without waiting for the child to finish. Each time the menu is shown, the parent collects the children that have finished and prints their exit codes.
+Creates a new worker (child) process for every task you choose, and exchanges task information with it through pipes:
+
+```text
+               request pipe (one per worker)
+  Parent ──── TaskRequest ───▶ Worker
+         ◀─── TaskResult ────  (one result pipe shared by all workers)
+```
+
+The parent sends the task and its input through the worker's request pipe. The worker runs the task and sends the result back through the shared result pipe. The menu comes back without waiting for the worker to finish. Each time the menu is shown, the parent reads the results that have arrived, collects the workers that have finished, and prints their exit codes.
 
 ### Task Monitor
 
@@ -82,7 +91,11 @@ Task Selected
      ↓
 Child Created with fork()
      ↓
+Task Sent to Child Through a Pipe (Interactive Menu)
+     ↓
 Child Runs the Task
+     ↓
+Result Sent to Parent Through a Pipe (Interactive Menu)
      ↓
 Child Exits or Is Terminated
      ↓
@@ -105,6 +118,8 @@ Result Reported
 * `execvp()`
 * `waitpid()`
 * `getpid()` and `getppid()`
+* `pipe()`, `read()`, `write()` and `close()`
+* `fcntl()`
 
 ### Development
 
@@ -251,12 +266,13 @@ Task 1 | PID 1601 | Completed (exit code 0)
 Task 2 | PID 1602 | Failed (exit code 1)
 ```
 
-### Interactive Menu (Process List)
+### Interactive Menu (IPC and Process List)
 
 ```text
-Parent 4200 created child 4201 for task 1 (SUM).
-Child 4201 started task 1 (SUM). Parent PID: 4200
-Child 4201: sum from 1 to 100 = 5050
+Parent 4200 created worker 4201 for task 1 (SUM).
+Parent 4200 sent task 1 to worker 4201 through the request pipe.
+Worker 4201 received task 1 (SUM) from parent 4200 through the request pipe.
+Parent 4200 received from worker 4201 through the result pipe (task 1, SUM): sum from 1 to 100 = 5050
 Parent 4200 collected child 4201 (task 1, SUM): COMPLETED, exit code 0.
 ...
 Parent 4200 created child 4202 for task 2 (PROCESS_LIST).
