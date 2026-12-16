@@ -326,22 +326,25 @@ AlanaOS/
 ├── docs/
 │   ├── code_documentation.md
 │   ├── expected_output.txt
-│   └── interactive_demo.md
+│   ├── interactive_demo.md
+│   └── phase2_synchronization.md       <-- NEW
 │
 ├── include/
 │   └── process_execution.h
 │
 ├── src/
 │   ├── batch_monitor/
-│   │   ├── main.c
-│   │   └── process_execution.c
 │   ├── interactive_demo/
-│   │   └── child_process_tasks.c
-│   └── task_monitoring/
-│       └── task_monitoring.c
+│   ├── task_monitoring/
+│   │
+│   └── synchronization/                <-- NEW
+│       └── sync_workers.c
 │
+├── .gitignore
 ├── PROCESS_MANAGEMENT.md
-└── README.md
+├── README.md
+├── Shared_Task_Queue.zip
+└── worker_threads.c
 ```
 
 ---
