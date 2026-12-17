@@ -165,7 +165,33 @@ git clone https://github.com/Kevoharvey/AlanaOS.git
 cd AlanaOS
 ```
 
-### 2️⃣ Compile the Programs
+### 2️⃣ Build Everything with `make`
+
+One command compiles every program in the project into `bin/`:
+
+```bash
+make
+```
+
+```text
+bin/
+├── phase1/   task_01_process_creation … task_04_process_tracking, phase1_integrated
+├── phase2/   task_01_shared_task_queue … task_05_worker_synchronization, phase2_integrated
+├── final/    mini_os
+└── demos/    alanaos, child_process_tasks, task_monitoring, sync_workers, worker_threads
+```
+
+Run any of them directly, for example `./bin/phase2/phase2_integrated`. Other targets:
+
+| Command | What it does |
+| --- | --- |
+| `make phase1` / `make phase2` / `make final` / `make demos` | Build one group only |
+| `make test` | Run every Phase 1, Phase 2 and final program and print PASS/FAIL for each |
+| `make clean` | Delete `bin/` |
+
+To compile a single program by hand instead, use the commands below.
+
+### Compile the Programs Individually
 
 Run these commands from the `AlanaOS` folder.
 
@@ -339,7 +365,9 @@ AlanaOS/
 │   └── synchronization/                <-- NEW
 │       └── sync_workers.c
 │
+├── bin/                                (created by make, not committed)
 ├── .gitignore
+├── Makefile
 ├── PROCESS_MANAGEMENT.md
 ├── README.md
 ├── Shared_Task_Queue.zip
