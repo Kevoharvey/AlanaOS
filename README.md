@@ -327,7 +327,7 @@ AlanaOS/
 │   ├── code_documentation.md
 │   ├── expected_output.txt
 │   ├── interactive_demo.md
-│   └── phase2_synchronization.md       <-- NEW
+│   └── phase1_phase2_code_documentation.md
 │
 ├── include/
 │   └── process_execution.h

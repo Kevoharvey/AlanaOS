@@ -12,3 +12,20 @@ a.out
 
 # macOS folder metadata
 .DS_Store
+
+# Phase 1 and Phase 2 builds
+/phase1
+/phase2
+/task_0[0-9]
+/Phase_1/phase1_integrated
+/Phase_1/Tasks/task_0[0-9]
+/Phase_2/phase2_integrated
+/Phase_2/Tasks/task[0-9]
+/Phase_2/Tasks/task_0[0-9]
+/Final_Integration/mini_os
+
+# Any other build output
+*.out
+*.exe
+build/
+bin/
