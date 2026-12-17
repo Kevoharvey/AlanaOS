@@ -54,8 +54,6 @@ typedef struct {
 
 typedef struct {
     pthread_mutex_t mutex;
-    sem_t available_tasks;
-    sem_t available_slots;
     TaskQueue queue;
     TaskStatus task_status[TASK_COUNT];
     int completed_count;
@@ -94,6 +92,9 @@ typedef struct {
     int thread_id;
     int failed;
 } ThreadContext;
+
+static sem_t *available_tasks = SEM_FAILED;
+static sem_t *available_slots = SEM_FAILED;
 
 static void report_pthread_error(const char *operation, int error)
 {
@@ -151,6 +152,85 @@ static int post_semaphore(sem_t *semaphore, const char *description)
 {
     if (sem_post(semaphore) == -1) {
         perror(description);
+        return -1;
+    }
+    return 0;
+}
+
+static int semaphore_name(char *name, size_t size, const char *shared_name,
+                          const char *suffix)
+{
+    int length = snprintf(name, size, "%s_%s", shared_name, suffix);
+    if (length < 0 || (size_t)length >= size) {
+        fprintf(stderr, "Semaphore name is too long.\n");
+        return -1;
+    }
+    return 0;
+}
+
+static void close_semaphores(void)
+{
+    if (available_tasks != SEM_FAILED && sem_close(available_tasks) == -1) {
+        perror("sem_close available_tasks");
+    }
+    if (available_slots != SEM_FAILED && sem_close(available_slots) == -1) {
+        perror("sem_close available_slots");
+    }
+    available_tasks = SEM_FAILED;
+    available_slots = SEM_FAILED;
+}
+
+static int unlink_semaphores(const char *shared_name)
+{
+    char tasks_name[32];
+    char slots_name[32];
+    int failed = 0;
+    if (semaphore_name(tasks_name, sizeof(tasks_name), shared_name, "t") == -1 ||
+        semaphore_name(slots_name, sizeof(slots_name), shared_name, "s") == -1) {
+        return -1;
+    }
+    if (sem_unlink(tasks_name) == -1 && errno != ENOENT) {
+        perror("sem_unlink available_tasks");
+        failed = 1;
+    }
+    if (sem_unlink(slots_name) == -1 && errno != ENOENT) {
+        perror("sem_unlink available_slots");
+        failed = 1;
+    }
+    return failed ? -1 : 0;
+}
+
+static int open_semaphores(const char *shared_name, int create)
+{
+    char tasks_name[32];
+    char slots_name[32];
+    if (semaphore_name(tasks_name, sizeof(tasks_name), shared_name, "t") == -1 ||
+        semaphore_name(slots_name, sizeof(slots_name), shared_name, "s") == -1) {
+        return -1;
+    }
+
+    if (create) {
+        available_tasks = sem_open(tasks_name, O_CREAT | O_EXCL, 0600, 0);
+    } else {
+        available_tasks = sem_open(tasks_name, 0);
+    }
+    if (available_tasks == SEM_FAILED) {
+        perror("sem_open available_tasks");
+        return -1;
+    }
+
+    if (create) {
+        available_slots = sem_open(slots_name, O_CREAT | O_EXCL, 0600,
+                                   QUEUE_CAPACITY);
+    } else {
+        available_slots = sem_open(slots_name, 0);
+    }
+    if (available_slots == SEM_FAILED) {
+        perror("sem_open available_slots");
+        close_semaphores();
+        if (create) {
+            unlink_semaphores(shared_name);
+        }
         return -1;
     }
     return 0;
@@ -250,18 +330,6 @@ static int initialize_shared_state(SharedState *shared)
         return -1;
     }
 
-    if (sem_init(&shared->available_tasks, 1, 0) == -1) {
-        perror("sem_init available_tasks");
-        pthread_mutex_destroy(&shared->mutex);
-        return -1;
-    }
-    if (sem_init(&shared->available_slots, 1, QUEUE_CAPACITY) == -1) {
-        perror("sem_init available_slots");
-        sem_destroy(&shared->available_tasks);
-        pthread_mutex_destroy(&shared->mutex);
-        return -1;
-    }
-
     shared->queue.front = 0;
     shared->queue.rear = 0;
     shared->queue.count = 0;
@@ -274,14 +342,6 @@ static int initialize_shared_state(SharedState *shared)
 static int destroy_shared_state(SharedState *shared)
 {
     int failed = 0;
-    if (sem_destroy(&shared->available_tasks) == -1) {
-        perror("sem_destroy available_tasks");
-        failed = 1;
-    }
-    if (sem_destroy(&shared->available_slots) == -1) {
-        perror("sem_destroy available_slots");
-        failed = 1;
-    }
     int error = pthread_mutex_destroy(&shared->mutex);
     if (error != 0) {
         report_pthread_error("pthread_mutex_destroy", error);
@@ -341,7 +401,7 @@ static void *worker_thread(void *argument)
            worker->thread_id, (long)getpid());
 
     for (;;) {
-        if (wait_semaphore(&shared->available_tasks,
+        if (wait_semaphore(available_tasks,
                            "sem_wait available_tasks") == -1) {
             worker->failed = 1;
             return NULL;
@@ -374,7 +434,7 @@ static void *worker_thread(void *argument)
             worker->failed = 1;
             return NULL;
         }
-        if (post_semaphore(&shared->available_slots,
+        if (post_semaphore(available_slots,
                            "sem_post available_slots") == -1) {
             worker->failed = 1;
         }
@@ -483,6 +543,11 @@ static int run_worker_mode(int argc, char *argv[])
         perror("worker close shared memory descriptor");
         failed = 1;
     }
+    if (open_semaphores(argv[2], 0) == -1) {
+        close(result_fd);
+        munmap(shared, sizeof(*shared));
+        return EXIT_FAILURE;
+    }
 
     ProcessContext process = {
         .shared = shared,
@@ -491,6 +556,7 @@ static int run_worker_mode(int argc, char *argv[])
     int error = pthread_mutex_init(&process.result_mutex, NULL);
     if (error != 0) {
         report_pthread_error("worker result mutex init", error);
+        close_semaphores();
         close(result_fd);
         munmap(shared, sizeof(*shared));
         return EXIT_FAILURE;
@@ -552,6 +618,7 @@ static int run_worker_mode(int argc, char *argv[])
     if (close_fd(&process.result_fd, "worker close result pipe") == -1) {
         failed = 1;
     }
+    close_semaphores();
     if (munmap(shared, sizeof(*shared)) == -1) {
         perror("worker munmap");
         failed = 1;
@@ -567,7 +634,7 @@ static int executable_path(const char *argv0, char *path, size_t path_size)
         return 0;
     }
 
-    if (length == -1) {
+    if (length == -1 && errno != ENOENT) {
         perror("readlink /proc/self/exe");
     }
     if (strlen(argv0) >= path_size) {
@@ -713,6 +780,12 @@ static int run_parent(const char *program_path)
         shm_unlink(shared_name);
         return EXIT_FAILURE;
     }
+    if (open_semaphores(shared_name, 1) == -1) {
+        destroy_shared_state(shared);
+        munmap(shared, sizeof(*shared));
+        shm_unlink(shared_name);
+        return EXIT_FAILURE;
+    }
 
     int pipes[WORKER_PROCESS_COUNT][2];
     for (int index = 0; index < WORKER_PROCESS_COUNT; ++index) {
@@ -723,6 +796,8 @@ static int run_parent(const char *program_path)
         if (pipe(pipes[index]) == -1) {
             perror("pipe");
             close_all_pipes(pipes);
+            close_semaphores();
+            unlink_semaphores(shared_name);
             destroy_shared_state(shared);
             munmap(shared, sizeof(*shared));
             shm_unlink(shared_name);
@@ -768,14 +843,14 @@ static int run_parent(const char *program_path)
     int expected_data[TASK_COUNT] = {0};
     int tasks_submitted = 0;
     for (int task_id = 1; task_id <= TASK_COUNT; ++task_id) {
-        if (wait_semaphore(&shared->available_slots,
+        if (wait_semaphore(available_slots,
                            "sem_wait available_slots") == -1) {
             failed = 1;
             break;
         }
         if (lock_shared(shared) == -1) {
             failed = 1;
-            post_semaphore(&shared->available_slots,
+            post_semaphore(available_slots,
                            "sem_post available_slots rollback");
             break;
         }
@@ -791,13 +866,13 @@ static int run_parent(const char *program_path)
             fprintf(stderr, "Queue full; task %d was not submitted.\n", task_id);
             failed = 1;
             unlock_shared(shared);
-            post_semaphore(&shared->available_slots,
+            post_semaphore(available_slots,
                            "sem_post available_slots rollback");
             break;
         }
         ++tasks_submitted;
 
-        if (post_semaphore(&shared->available_tasks,
+        if (post_semaphore(available_tasks,
                            "sem_post available_tasks") == -1) {
             failed = 1;
         }
@@ -817,7 +892,7 @@ static int run_parent(const char *program_path)
         failed = 1;
     }
     for (int index = 0; index < TOTAL_THREAD_COUNT; ++index) {
-        if (post_semaphore(&shared->available_tasks,
+        if (post_semaphore(available_tasks,
                            "sem_post shutdown notification") == -1) {
             failed = 1;
         }
@@ -935,6 +1010,10 @@ static int run_parent(const char *program_path)
                           all_threads_finished && !failed;
 
     if (close_all_pipes(pipes) == -1) {
+        failed = 1;
+    }
+    close_semaphores();
+    if (unlink_semaphores(shared_name) == -1) {
         failed = 1;
     }
     if (destroy_shared_state(shared) == -1) {

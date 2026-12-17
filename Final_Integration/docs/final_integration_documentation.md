@@ -2,7 +2,7 @@
 
 ## Overview
 
-`Final_Integration/mini_os.c` combines the project’s process-management and multithreading concepts in one Linux C application. The implementation uses one main process, two worker processes, three pthread workers in each worker process, a ten-entry shared circular FIFO queue, POSIX shared memory, process-shared semaphores and mutex, and one result pipe per worker process.
+`Final_Integration/mini_os.c` combines the project’s process-management and multithreading concepts in one C application that runs on Linux and macOS. The implementation uses one main process, two worker processes, three pthread workers in each worker process, a ten-entry shared circular FIFO queue, POSIX shared memory, a process-shared mutex, two named semaphores, and one result pipe per worker process.
 
 The integration combines the concepts from Phase 1 and Phase 2; it does not link or call the standalone task programs.
 
@@ -18,7 +18,7 @@ The main process:
 
 1. Resolves its executable path and creates a unique shared-memory name.
 2. Creates and maps shared memory with `shm_open()`, `ftruncate()`, and `mmap()`.
-3. Initializes the shared queue, process-shared mutex, and process-shared semaphores.
+3. Initializes the shared queue and process-shared mutex, and creates the two named semaphores with `sem_open()`.
 4. Creates one result pipe per worker process, then forks two children.
 5. Closes its pipe write ends and submits ten tasks to the queue.
 6. Sets the shared shutdown flag and posts worker wakeup permits after submission.
@@ -27,7 +27,7 @@ The main process:
 
 ## Worker Process Creation and Tracking
 
-The parent calls `fork()` twice. Each child closes both pipe read ends and the other worker’s pipe write end, then calls `execvp()` on the same program with a worker-mode argument. It passes the shared-memory name, worker index, result-pipe descriptor, and expected PID to the new program mode. The worker checks that its PID is unchanged across `execvp()`.
+The parent calls `fork()` twice. Each child closes both pipe read ends and the other worker’s pipe write end, then calls `execvp()` on the same program with a worker-mode argument. It passes the shared-memory name, worker index, result-pipe descriptor, and expected PID to the new program mode. The worker checks that its PID is unchanged across `execvp()`, maps the shared memory by name, and reopens both semaphores by name with `sem_open()`, because semaphore handles do not survive `execvp()`.
 
 The parent keeps a `ProcessInfo` record for each worker. It records worker ID, PID, parent PID, execution status, exit code, termination signal, and whether the child was collected. `waitpid()` is retried after `EINTR`. The parent distinguishes normal exit (`WIFEXITED()` and `WEXITSTATUS()`) from signal termination (`WIFSIGNALED()` and `WTERMSIG()`). This run expects both workers to exit normally with code zero; error and abnormal-termination paths are reported as failures.
 
@@ -45,7 +45,7 @@ Workers acquire an `available_tasks` semaphore permit before attempting to remov
 
 Each worker process attempts to create three pthread workers, giving six total. Each thread receives a logical thread ID assigned under the shared mutex. The worker waits on `available_tasks`, locks the shared mutex, and removes a task if one is queued. It unlocks the mutex before calculating the square, then locks again to mark the task `COMPLETED` and increment the shared completed count.
 
-The shared mutex is initialized with `PTHREAD_PROCESS_SHARED`. Both semaphores are initialized with `pshared` set to 1, so processes can use them through the shared mapping. `available_tasks` wakes consumers for submitted work. `available_slots` counts free queue positions.
+The shared mutex is initialized with `PTHREAD_PROCESS_SHARED`. Both semaphores are named POSIX semaphores created with `sem_open()`, using the shared-memory name plus `_t` (`available_tasks`) or `_s` (`available_slots`). Named semaphores are used instead of `sem_init()` because macOS does not implement unnamed semaphores. They live in the kernel rather than in the shared mapping, so each process holds its own `sem_t *` handle to the same semaphore. `available_tasks` wakes consumers for submitted work. `available_slots` counts free queue positions.
 
 Shutdown uses a shared flag and semaphore permits. After all tasks have been submitted, the main process sets `shutdown` and posts six additional task permits, one for each expected thread. A worker exits only after it has obtained a permit and finds the queue empty with shutdown enabled. If tasks are still queued, it removes and processes them first.
 
@@ -69,26 +69,29 @@ The main process checks that each result came from the expected worker PID, has 
 
 ## Cleanup
 
-After threads finish and child processes are collected, each worker destroys its process-local result mutex, closes its result-pipe descriptor, and unmaps shared memory. The parent closes pipe descriptors, destroys both process-shared semaphores and the mutex, unmaps the shared memory, and unlinks the shared-memory object.
+After threads finish and child processes are collected, each worker destroys its process-local result mutex, closes its result-pipe descriptor, closes its semaphore handles, and unmaps shared memory. The parent closes pipe descriptors, closes and unlinks both named semaphores, destroys the mutex, unmaps the shared memory, and unlinks the shared-memory object.
 
 ## Build and Run
 
-From the project root in Ubuntu WSL:
+From the project root, on Linux or macOS:
 
 ```bash
-gcc -Wall -Wextra -std=c11 Final_Integration/mini_os.c -o /tmp/alanos_mini_os -pthread -lrt
-/tmp/alanos_mini_os
+make final
 ```
 
-For a timeout-bounded run:
+```bash
+./bin/final/mini_os
+```
+
+To compile it by hand instead (on Linux add `-lrt`):
 
 ```bash
-timeout 15s /tmp/alanos_mini_os
+gcc -std=c11 -Wall -Wextra -Wpedantic -pthread Final_Integration/mini_os.c -o bin/final/mini_os
 ```
 
 ## Observed Test Results
 
-The source was compiled with the command above in Ubuntu WSL without compiler warnings. Five timeout-bounded executions completed successfully. Each reported:
+The source compiles without warnings on Ubuntu WSL and on macOS. Five runs on each completed successfully. Each reported:
 
 - 10 tasks submitted and 10 completed.
 - 10 results received through the pipes.
