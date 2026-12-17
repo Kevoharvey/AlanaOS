@@ -1,11 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define WORKER_COUNT 4
 #define INCREMENTS_PER_WORKER 1000
@@ -17,7 +19,7 @@ typedef struct {
 } WorkerArgs;
 
 static pthread_mutex_t shared_mutex;
-static sem_t resource_semaphore;
+static sem_t *resource_semaphore;
 static int shared_counter = 0;
 static int active_resource_users = 0;
 static int peak_resource_users = 0;
@@ -47,7 +49,7 @@ static int unlock_shared_data(void)
 
 static int use_limited_resource(int worker_id)
 {
-    while (sem_wait(&resource_semaphore) == -1) {
+    while (sem_wait(resource_semaphore) == -1) {
         if (errno == EINTR) {
             continue;
         }
@@ -95,7 +97,7 @@ static int use_limited_resource(int worker_id)
     }
 
 release_semaphore:
-    if (sem_post(&resource_semaphore) == -1) {
+    if (sem_post(resource_semaphore) == -1) {
         perror("sem_post");
         failed = 1;
     }
@@ -141,10 +143,16 @@ int main(void)
         return EXIT_FAILURE;
     }
 
-    if (sem_init(&resource_semaphore, 0, RESOURCE_LIMIT) == -1) {
-        perror("sem_init");
+    char sem_name[32];
+    snprintf(sem_name, sizeof sem_name, "/alana_t4_%ld", (long)getpid());
+    resource_semaphore = sem_open(sem_name, O_CREAT | O_EXCL, 0600, RESOURCE_LIMIT);
+    if (resource_semaphore == SEM_FAILED) {
+        perror("sem_open");
         pthread_mutex_destroy(&shared_mutex);
         return EXIT_FAILURE;
+    }
+    if (sem_unlink(sem_name) == -1) {
+        perror("sem_unlink");
     }
 
     printf("[Main] Semaphore allows up to %d simultaneous resource users.\n",
@@ -191,8 +199,8 @@ int main(void)
         failed = 1;
     }
 
-    if (sem_destroy(&resource_semaphore) == -1) {
-        perror("sem_destroy");
+    if (sem_close(resource_semaphore) == -1) {
+        perror("sem_close");
         failed = 1;
     }
     error = pthread_mutex_destroy(&shared_mutex);

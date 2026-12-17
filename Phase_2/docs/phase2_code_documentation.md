@@ -27,7 +27,9 @@ gcc -std=c11 -Wall -Wextra -pthread Phase_2/phase2_integrated.c -o phase2
 
 Swap in any task file the same way, e.g. `Phase_2/Tasks/task_03_worker_threads.c`. `-pthread` is needed for every file that uses threads. Each program exits with `0` when all of its own checks pass and `1` otherwise.
 
-> ⚠️ **Linux only for two programs.** `task_04_mutex_semaphore.c` and `phase2_integrated.c` use unnamed semaphores (`sem_init`). macOS does not implement them, so on a Mac they compile with a deprecation warning and then stop with `sem_init: Function not implemented`. Run them on Linux (or in a Linux container/VM). The other Phase 2 programs run on both.
+All Phase 2 programs run on both Linux and macOS.
+
+> 💡 **Why named semaphores?** `task_04_mutex_semaphore.c` and `phase2_integrated.c` create their semaphores with `sem_open()` (named) rather than `sem_init()` (unnamed). macOS does not implement unnamed semaphores: `sem_init` fails there with `Function not implemented`. Named semaphores work on both systems.
 
 ## 🧠 Key Terms
 
@@ -40,6 +42,7 @@ Swap in any task file the same way, e.g. `Phase_2/Tasks/task_03_worker_threads.c
 | **Thread** | A second line of execution inside the *same* process, sharing its memory |
 | **Mutex** | A lock: only one thread at a time may hold it |
 | **Semaphore** | A counter: `sem_wait` takes one unit (blocking at 0), `sem_post` gives one back |
+| **Named semaphore** | A semaphore created with `sem_open("/name", ...)`. It returns a `sem_t *`, and the name can be removed with `sem_unlink` while the semaphore stays usable |
 | **Condition variable** | Lets a thread sleep until another thread signals that something changed |
 | **Shared memory** | A memory region (`shm_open` + `mmap`) that several processes can see at once |
 
@@ -216,22 +219,22 @@ The workers are set up with designated initializers (`.worker_id = 1, ...`). **A
 
 ## Task 4 — Mutex and Semaphore
 
-📄 [`Phase_2/Tasks/task_04_mutex_semaphore.c`](../Tasks/task_04_mutex_semaphore.c) — ⚠️ Linux only (see above)
+📄 [`Phase_2/Tasks/task_04_mutex_semaphore.c`](../Tasks/task_04_mutex_semaphore.c)
 
 **Goal:** show the two classic tools side by side:
 
 * a **mutex** makes `++shared_counter` safe when 4 threads do it 1000 times each,
 * a **semaphore** initialised to `2` allows at most 2 threads to use a resource at once.
 
-### Block 1 · Shared globals (lines 10–26)
+### Block 1 · Shared globals (lines 12–28)
 
-`shared_mutex`, `resource_semaphore`, `shared_counter`, and three variables that measure the semaphore: `active_resource_users`, `peak_resource_users`, `exceeded_resource_limit`.
+`shared_mutex`, `resource_semaphore` (a `sem_t *`, because named semaphores are handed out as pointers), `shared_counter`, and three variables that measure the semaphore: `active_resource_users`, `peak_resource_users`, `exceeded_resource_limit`.
 
-### Block 2 · `lock_shared_data()` / `unlock_shared_data()` (lines 28–46)
+### Block 2 · `lock_shared_data()` / `unlock_shared_data()` (lines 30–48)
 
 Thin wrappers that report errors from `pthread_mutex_lock`/`unlock`.
 
-### Block 3 · `use_limited_resource()` (lines 48–103)
+### Block 3 · `use_limited_resource()` (lines 50–105)
 
 ```text
 sem_wait   ──▶ (at most 2 threads past this point)
@@ -243,19 +246,30 @@ sem_post   ──▶ let the next waiting thread in
 
 The mutex protects the *bookkeeping*; the semaphore limits the *number of users*. The `goto release_semaphore` labels make sure `sem_post` is **always** called, even after an error. Otherwise one unit would be lost and other threads could block forever.
 
-### Block 4 · `worker_thread()` (lines 105–129)
+### Block 4 · `worker_thread()` (lines 107–131)
 
 Locks, increments `shared_counter`, unlocks, 1000 times, then uses the limited resource once. Without the mutex, `++shared_counter` (read, add, write) could interleave between threads and lose updates, so the final count would come out below 4000.
 
-### Block 5 · `main()` (lines 131–205)
+### Block 5 · `main()` (lines 133–213)
 
-`pthread_mutex_init`, `sem_init(&sem, 0, RESOURCE_LIMIT)` (the `0` means shared between threads only), create 4 threads, join them, then verify:
+```c
+snprintf(sem_name, sizeof sem_name, "/alana_t4_%ld", (long)getpid());
+resource_semaphore = sem_open(sem_name, O_CREAT | O_EXCL, 0600, RESOURCE_LIMIT);
+sem_unlink(sem_name);
+```
+
+After `pthread_mutex_init`, the semaphore is created with a starting value of `RESOURCE_LIMIT` (2):
+
+* The name includes the PID, so two runs never collide, and `O_EXCL` fails if the name already exists.
+* `sem_unlink` removes the name straight away. The open semaphore keeps working, and nothing is left in the system after the program ends, even if it crashes.
+
+Then it creates 4 threads, joins them, and verifies:
 
 * `shared_counter == 4000`,
 * `active_resource_users == 0`,
 * the limit of 2 was never exceeded.
 
-Finally it destroys the semaphore and the mutex.
+Finally it closes the semaphore with `sem_close` and destroys the mutex.
 
 ---
 
@@ -313,7 +327,7 @@ Joins all threads, then checks under the lock that `completed_tasks == 10` and t
 
 ## Phase 2 Integrated — `phase2_integrated.c`
 
-📄 [`Phase_2/phase2_integrated.c`](../phase2_integrated.c) — ⚠️ Linux only (see above)
+📄 [`Phase_2/phase2_integrated.c`](../phase2_integrated.c)
 
 **Goal:** everything from Phase 2 working together **across processes**.
 
@@ -331,50 +345,52 @@ Joins all threads, then checks under the lock that `completed_tasks == 10` and t
 
 2 processes × 2 threads = **4 consumers** share one queue. Each process reports its results to the parent over its own pipe.
 
-### Block 1 · Types (lines 17–77)
+### Block 1 · Types and the semaphore pointer (lines 17–78)
 
 | Type | Lives in | Purpose |
 | --- | --- | --- |
 | `Task` | the queue | `task_id`, `data`, `priority`, `status`, `task_name` |
 | `TaskQueue` | shared memory | circular buffer of 10 |
-| `SharedState` | **shared memory** | the process-shared `mutex`, `queue_condition` and `available_slots` semaphore, plus the queue, per-task status, `completed_count`, thread counters and `shutdown` flag |
+| `SharedState` | **shared memory** | the process-shared `mutex` and `queue_condition`, plus the queue, per-task status, `completed_count`, thread counters and `shutdown` flag |
 | `ResultMessage` | the pipe | `task_id`, `worker_pid`, `thread_id`, `result`, `completion_status` |
 | `ProcessContext` | each child's own memory | pointer to the shared state, its pipe write end, and a local `result_mutex` |
 | `ThreadContext` | each thread | its process context, its thread number, and a `failed` flag |
 
-### Block 2 · Small helpers (lines 79–162)
+`available_slots_sem` is a global `sem_t *`. It sits outside `SharedState` because a named semaphore lives in the kernel rather than in our memory. It is opened before `fork()`, so both worker processes inherit it.
+
+### Block 2 · Small helpers (lines 80–163)
 
 `report_pthread_error`, `close_fd` (as in Task 2), `lock_shared`/`unlock_shared`, `wait_for_slot`/`post_slot` (`sem_wait` with `EINTR` retry, and `sem_post`), and the Task 5–style `enqueue`/`dequeue`.
 
-### Block 3 · `write_full()` and `read_result()` (lines 164–210)
+### Block 3 · `write_full()` and `read_result()` (lines 165–211)
 
 As in Task 2, but `read_result()` tells three cases apart: **1** for a full message, **0** for a clean end of file (the child closed its pipe, so no more results), **-1** for an error or a partial message. This lets the parent read "until the pipe closes" without knowing in advance how many results each process will send.
 
-### Block 4 · `initialize_shared_state()` (lines 212–271)
+### Block 4 · `initialize_shared_state()` (lines 213–278)
 
 This is what makes the synchronization primitives work **between processes**:
 
 ```c
 pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
 pthread_condattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
-sem_init(&shared->available_slots, /*pshared=*/1, QUEUE_CAPACITY);
+available_slots_sem = sem_open("/alana_p2_<pid>", O_CREAT | O_EXCL, 0600, QUEUE_CAPACITY);
 ```
 
-By default a mutex only works between threads of one process. The `PSHARED` attribute, combined with placing the object in shared memory, lets threads in *different* processes lock the same mutex. If a later step fails, everything already initialized is torn down again. All task statuses start as `PENDING`.
+By default a mutex only works between threads of one process. The `PSHARED` attribute, combined with placing the object in shared memory, lets threads in *different* processes lock the same mutex. The semaphore is opened by name and then unlinked right away; because this happens before `fork()`, the worker processes inherit it. If a later step fails, everything already initialized is torn down again. All task statuses start as `PENDING`.
 
-### Block 5 · `destroy_shared_state()` and `close_unused_child_pipes()` (lines 273–307)
+### Block 5 · `destroy_shared_state()` and `close_unused_child_pipes()` (lines 280–314)
 
-Cleanup for the three primitives. In each child, `close_unused_child_pipes()` closes every read end and every other process's write end, leaving only its own write end open. This is the same end-of-file reasoning as Task 2.
+Cleanup for the three primitives: `sem_close` for the semaphore, then destroy the condition variable and mutex. In each child, `close_unused_child_pipes()` closes every read end and every other process's write end, leaving only its own write end open. This is the same end-of-file reasoning as Task 2.
 
-### Block 6 · `calculate_task()` (lines 309–322)
+### Block 6 · `calculate_task()` (lines 316–329)
 
 Computes `data²` by adding `data` to itself `data` times. The task data is about 1,000,000, so this is about a million additions per task: deliberately slow, so the threads overlap visibly. The result (~10¹²) fits in a `long long`.
 
-### Block 7 · `send_result()` (lines 324–340)
+### Block 7 · `send_result()` (lines 331–347)
 
 Two threads in the same process share one pipe write end. `result_mutex` makes sure their messages never interleave byte by byte. (Writes of up to `PIPE_BUF` bytes are atomic anyway, so this is mainly defensive.)
 
-### Block 8 · `worker_thread()`: the consumer (lines 342–452)
+### Block 8 · `worker_thread()`: the consumer (lines 349–459)
 
 1. Under the shared lock, take a global thread number `++next_thread_id` (1–4 across both processes).
 2. Loop:
@@ -385,11 +401,11 @@ Two threads in the same process share one pipe write end. `result_mutex` makes s
    * lock → mark `COMPLETED` and `++completed_count` (or `FAILED`) → unlock;
    * build a `ResultMessage` and `send_result()` it to the parent.
 
-### Block 9 · `worker_process()` (lines 454–532)
+### Block 9 · `worker_process()` (lines 461–539)
 
 The body of each child process. It closes unused pipes, sets up its `ProcessContext` and `result_mutex`, creates 2 threads (incrementing `shared->threads_created` for each), joins them (incrementing `threads_joined`), then closes its pipe. Closing the pipe is the parent's end-of-file signal. It exits `0` only if nothing failed.
 
-### Block 10 · `main()`: shared memory setup (lines 548–595)
+### Block 10 · `main()`: shared memory setup (lines 555–602)
 
 ```c
 shm_open("/alanaos_p2_<pid>", O_CREAT | O_EXCL | O_RDWR, 0600);
@@ -403,26 +419,26 @@ close(fd);
 * `MAP_SHARED` means that after `fork()` the children see **the same physical memory**, not a copy.
 * The descriptor can be closed right after `mmap`; the mapping stays valid.
 
-### Block 11 · Pipes and forking (lines 597–640)
+### Block 11 · Pipes and forking (lines 604–647)
 
 Create one pipe per worker process, fork 2 children (each calls `worker_process()`), then the parent closes all the write ends.
 
-### Block 12 · Producer loop (lines 642–683)
+### Block 12 · Producer loop (lines 649–690)
 
 For tasks 1..10:
 
 1. **`wait_for_slot()`**: blocks if the queue is full. The semaphore counts free slots, which is the classic bounded-buffer design.
 2. Lock, build the task (`data = 1,000,000 + id`, a priority, a name), remember `expected_data`, `enqueue`, `pthread_cond_signal`, unlock.
 
-### Block 13 · Shutdown (lines 685–697)
+### Block 13 · Shutdown (lines 692–704)
 
 Set `shared->shutdown = 1` and broadcast, so every waiting thread wakes, drains the queue and exits.
 
-### Block 14 · Collect results from the pipes (lines 699–734)
+### Block 14 · Collect results from the pipes (lines 706–741)
 
 For each process, `read_result()` repeats until end of file. Every message is validated: the task ID is in range, the PID matches that process, the thread ID is 1–4, the status is success, and `result == data²`. `seen_tasks[]` counts how many times each task was reported.
 
-### Block 15 · Reap and verify (lines 736–786)
+### Block 15 · Reap and verify (lines 743–793)
 
 `waitpid()` both children, then under the shared lock confirm:
 
@@ -430,12 +446,12 @@ For each process, `read_result()` repeats until end of file. Every message is va
 * 4 threads were created, 4 were joined, and 4 IDs were handed out;
 * every task was reported **exactly once** through the pipes.
 
-### Block 16 · Summary and teardown (lines 788–816)
+### Block 16 · Summary and teardown (lines 795–823)
 
 The program prints the final summary, then cleans up in reverse order of setup:
 
 1. Close the pipes.
-2. `destroy_shared_state`.
+2. `destroy_shared_state` (which also `sem_close`s the semaphore).
 3. `munmap`.
 4. `shm_unlink`, which removes the name from the system so nothing is left behind.
 

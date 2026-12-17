@@ -46,7 +46,6 @@ typedef struct {
 typedef struct {
     pthread_mutex_t mutex;
     pthread_cond_t queue_condition;
-    sem_t available_slots;
     TaskQueue queue;
     TaskStatus task_status[TASK_COUNT];
     int completed_count;
@@ -75,6 +74,8 @@ typedef struct {
     int thread_id;
     int failed;
 } ThreadContext;
+
+static sem_t *available_slots_sem;
 
 static void report_pthread_error(const char *operation, int error)
 {
@@ -257,11 +258,17 @@ static int initialize_shared_state(SharedState *shared)
         return -1;
     }
 
-    if (sem_init(&shared->available_slots, 1, QUEUE_CAPACITY) == -1) {
-        perror("sem_init available_slots");
+    char sem_name[32];
+    snprintf(sem_name, sizeof sem_name, "/alana_p2_%ld", (long)getpid());
+    available_slots_sem = sem_open(sem_name, O_CREAT | O_EXCL, 0600, QUEUE_CAPACITY);
+    if (available_slots_sem == SEM_FAILED) {
+        perror("sem_open available_slots");
         pthread_cond_destroy(&shared->queue_condition);
         pthread_mutex_destroy(&shared->mutex);
         return -1;
+    }
+    if (sem_unlink(sem_name) == -1) {
+        perror("sem_unlink available_slots");
     }
 
     for (int index = 0; index < TASK_COUNT; ++index) {
@@ -273,8 +280,8 @@ static int initialize_shared_state(SharedState *shared)
 static int destroy_shared_state(SharedState *shared)
 {
     int failed = 0;
-    if (sem_destroy(&shared->available_slots) == -1) {
-        perror("sem_destroy available_slots");
+    if (sem_close(available_slots_sem) == -1) {
+        perror("sem_close available_slots");
         failed = 1;
     }
     int error = pthread_cond_destroy(&shared->queue_condition);
@@ -401,7 +408,7 @@ static void *worker_thread(void *argument)
             return NULL;
         }
 
-        if (post_slot(&shared->available_slots) == -1) {
+        if (post_slot(available_slots_sem) == -1) {
             worker->failed = 1;
         }
 
@@ -641,13 +648,13 @@ int main(void)
 
     int expected_data[TASK_COUNT] = {0};
     for (int task_id = 1; task_id <= TASK_COUNT; ++task_id) {
-        if (wait_for_slot(&shared->available_slots) == -1) {
+        if (wait_for_slot(available_slots_sem) == -1) {
             failed = 1;
             break;
         }
         if (lock_shared(shared) == -1) {
             failed = 1;
-            post_slot(&shared->available_slots);
+            post_slot(available_slots_sem);
             break;
         }
 
@@ -665,7 +672,7 @@ int main(void)
             fprintf(stderr, "Queue full; task %d was not enqueued.\n", task_id);
             failed = 1;
             unlock_shared(shared);
-            post_slot(&shared->available_slots);
+            post_slot(available_slots_sem);
             break;
         }
 
