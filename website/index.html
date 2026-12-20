@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AlanaOS: a mini OS task manager in C</title>
+  <meta name="description" content="Watch AlanaOS hand ten tasks to two processes and six threads through one shared queue.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 18C3 9 10 4 18 5s12 8 10 14-8 9-14 8S5 24 4 18z' fill='%2324433B'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Dela+Gothic+One&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header wrap">
+    <a class="wordmark" href="#main">AlanaOS</a>
+    <nav aria-label="Sections">
+      <a href="#tasks">Try a task</a>
+      <a href="#exits">Exit states</a>
+      <a href="#build">Build it</a>
+      <a href="https://github.com/Kevoharvey/AlanaOS">Source</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-text">
+        <h1 id="hero-title">Ten tasks, six threads, one queue</h1>
+        <p>AlanaOS is a mini OS task manager written in C. A parent process creates two workers, shares a queue with them, and checks every result that comes back. Run it here and follow each stone.</p>
+      </div>
+
+      <div class="board" id="board">
+        <div class="console">
+          <div class="controls">
+            <button type="button" class="btn btn-main" id="run">Run</button>
+            <button type="button" class="btn" id="step">Next step</button>
+            <button type="button" class="btn" id="reset">Start over</button>
+            <div class="speed">
+              <label for="speed">Speed</label>
+              <input type="range" id="speed" min="0" max="8" step="1" value="3">
+              <output id="speed-value" for="speed">1x</output>
+            </div>
+          </div>
+          <div class="narration" id="narration" aria-live="polite">
+            <p id="say"></p>
+            <code id="call"></code>
+          </div>
+        </div>
+
+        <div class="machine">
+          <section class="parent" aria-labelledby="parent-title">
+            <h2 id="parent-title">Parent</h2>
+            <p class="meta" id="parent-meta"></p>
+            <ol class="tray" id="tray"></ol>
+          </section>
+
+          <section class="queue" aria-labelledby="queue-title">
+            <h2 id="queue-title">Shared queue</h2>
+            <p class="meta">Shared memory, first in, first out</p>
+            <div class="ring" id="ring">
+              <span class="marker" id="front">front</span>
+              <span class="marker" id="rear">rear</span>
+              <div class="lock" id="lock">
+                <span>Mutex</span>
+                <strong id="lock-holder">free</strong>
+              </div>
+            </div>
+            <dl class="semaphores">
+              <div><dt>available_tasks</dt><dd id="sem-tasks">0</dd></div>
+              <div><dt>available_slots</dt><dd id="sem-slots">10</dd></div>
+            </dl>
+          </section>
+
+          <div class="workers" id="workers"></div>
+        </div>
+      </div>
+
+      <div class="log-block">
+        <div class="log-head">
+          <h2>Terminal output</h2>
+          <p>A simulation in your browser that follows <a href="https://github.com/Kevoharvey/AlanaOS/blob/main/Final_Integration/mini_os.c">mini_os.c</a>. Threads are picked at random, so each run differs, just as it does on a real machine.</p>
+        </div>
+        <pre class="log" id="log" tabindex="0" aria-label="Simulated terminal output"></pre>
+      </div>
+      <noscript><p>The demo needs JavaScript. You can still build and run the real program with the commands at the end of this page.</p></noscript>
+    </section>
+
+    <section class="band" id="tasks" aria-labelledby="tasks-title">
+      <div class="wrap tasks">
+        <div class="tasks-form">
+          <h2 id="tasks-title">Give a worker a job</h2>
+          <p>The interactive menu creates a new process for every task you choose. The task goes in through one pipe, and the result comes back through another.</p>
+
+          <form id="task-form" novalidate>
+            <fieldset>
+              <legend>Choose a task</legend>
+              <div class="choices">
+                <label><input type="radio" name="task" value="1" checked><span>Sum from 1 to N</span></label>
+                <label><input type="radio" name="task" value="2"><span>Factorial</span></label>
+                <label><input type="radio" name="task" value="3"><span>Word count</span></label>
+                <label><input type="radio" name="task" value="4"><span>Process list</span></label>
+              </div>
+            </fieldset>
+
+            <div class="field" id="number-field">
+              <label for="number" id="number-label">Enter a positive N</label>
+              <input id="number" type="text" inputmode="numeric" autocomplete="off" value="100" aria-describedby="number-hint">
+              <p class="hint" id="number-hint"></p>
+            </div>
+            <div class="field" id="text-field" hidden>
+              <label for="text">Text to count</label>
+              <textarea id="text" rows="3" aria-describedby="text-hint"></textarea>
+              <p class="hint" id="text-hint">The real program asks for a file path. This is its sample file, data/word_count_sample.txt.</p>
+            </div>
+            <p class="hint" id="ps-hint" hidden>The child replaces itself with the system ps program using execvp().</p>
+
+            <button type="submit" class="btn btn-dark">Start task</button>
+          </form>
+        </div>
+
+        <div class="tasks-result">
+          <div class="answer" role="status">
+            <p id="answer-label">No task started yet</p>
+            <p class="answer-value" id="answer-value">Choose a task and start it.</p>
+          </div>
+          <pre class="log log-short" id="task-log" tabindex="0" aria-label="Simulated task output"></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap exits" id="exits" aria-labelledby="exits-title">
+      <div class="section-text">
+        <h2 id="exits-title">Every process ends one of three ways</h2>
+        <p>The batch monitor starts three commands, checks on them with <code>waitpid()</code> every 0.2 seconds, and reports how each one ended. Two of them go wrong on purpose.</p>
+      </div>
+      <ul class="endings">
+        <li>
+          <svg viewBox="0 0 160 130" aria-hidden="true"><path class="rock" d="M14 78C8 40 38 12 84 14s70 32 62 66-42 38-76 36S20 108 14 78z"/></svg>
+          <h3>Completed</h3>
+          <code>echo "Task is executing successfully!"</code>
+          <p>Exit code 0. The command finished its work.</p>
+        </li>
+        <li>
+          <svg viewBox="0 0 160 130" aria-hidden="true"><path class="rock" d="M14 78C8 40 38 12 84 14s70 32 62 66-42 38-76 36S20 108 14 78z"/><path class="crack" d="M92 10 80 38l14 14-20 22 8 16"/><path class="crack thin" d="M94 52l18 8"/></svg>
+          <h3>Failed</h3>
+          <code>sh -c "exit 1"</code>
+          <p>Exit code 1. The command ran to the end but reported a problem.</p>
+        </li>
+        <li>
+          <svg viewBox="0 0 160 130" aria-hidden="true"><path class="rock" transform="rotate(-5 60 110) translate(-5 2)" d="M14 78C8 40 38 12 84 14L70 40l14 14-20 24 10 20-4 18C36 114 20 108 14 78z"/><path class="rock" transform="rotate(7 100 110) translate(7 2)" d="M84 14c46 2 70 32 62 66s-42 38-76 36l4-18-10-20 20-24-14-14z"/></svg>
+          <h3>Terminated</h3>
+          <code>sh -c "kill -TERM $$"</code>
+          <p>Signal 15. The command was stopped before it could return an exit code.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="build" id="build" aria-labelledby="build-title">
+      <div class="wrap build-grid">
+        <div>
+          <h2 id="build-title">Build it on your machine</h2>
+          <p>You need Linux or macOS with <code>git</code>, <code>make</code> and a C compiler.</p>
+          <div class="commands">
+            <pre id="commands">git clone https://github.com/Kevoharvey/AlanaOS.git
+cd AlanaOS
+make
+./bin/final/mini_os</pre>
+            <button type="button" class="btn" id="copy">Copy commands</button>
+          </div>
+          <p>Use <code>./bin/demos/child_process_tasks</code> for the task menu and <code>./bin/demos/alanaos</code> for the batch monitor.</p>
+        </div>
+
+        <div>
+          <h2>Read one piece at a time</h2>
+          <p>Each idea in the final program also has its own small program.</p>
+          <dl class="pieces" id="pieces"></dl>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
