@@ -2,45 +2,105 @@
 
 ![Language](https://img.shields.io/badge/C-C11-blue?logo=c&logoColor=white)
 ![Compiler](https://img.shields.io/badge/Compiler-GCC-orange?logo=gnu&logoColor=white)
-![Operating Systems](https://img.shields.io/badge/Operating%20Systems-Processes-green)
+![Operating Systems](https://img.shields.io/badge/Operating%20Systems-Processes%20%26%20Threads-green)
 ![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS-lightgrey)
+[![Website](https://img.shields.io/badge/Website-Live%20demo-3450d1)](https://kevoharvey.github.io/AlanaOS/)
+
+**🌐 Try it in your browser: [kevoharvey.github.io/AlanaOS](https://kevoharvey.github.io/AlanaOS/)**
 
 ---
 
 ## 📌 Overview
 
-**AlanaOS** is a command-line task manager written in C. It shows how a parent process creates child processes, exchanges task information with them through pipes, lets them run on their own, and collects the way each one ends.
+**AlanaOS** is a small operating system task manager written in C. It creates processes and threads, shares work between them through a queue in shared memory, sends results back through pipes, and collects every process when it ends.
 
-It includes three small programs: a **Batch Monitor**, an **Interactive Menu**, and a **Task Monitor**.
+It was built in two phases, which come together in one final program:
 
-> ⚠️ **Note:** The Batch Monitor runs one task that fails and one that is terminated on purpose, so its exit code of `1` is expected.
+| Part | What it covers | Main program |
+| --- | --- | --- |
+| **Phase 1** | Creating, running, waiting for and tracking processes | [`phase1_integrated.c`](Phase_1/phase1_integrated.c) |
+| **Phase 2** | A shared task queue, pipes, threads and synchronization | [`phase2_integrated.c`](Phase_2/phase2_integrated.c) |
+| **Final program** | Both phases combined into one mini OS | [`mini_os.c`](Final_Integration/mini_os.c) |
 
 ---
 
-## 🎯 Goal
+## 🌐 Interactive Website
 
-The goal of AlanaOS is to make the **process lifecycle** easy to see: creating a process, running a task inside it, waiting for it, and reading its final status.
+The website shows each part as a board you can run, step through, and speed up or slow down:
+
+| Page | What you see |
+| --- | --- |
+| [Phase 1](https://kevoharvey.github.io/AlanaOS/phase1.html) | Four child processes, from creation to collection, next to what the parent has on record |
+| [Phase 2](https://kevoharvey.github.io/AlanaOS/phase2.html) | Two workers with two threads each, sleeping when the queue is empty and waking when work arrives |
+| [Final program](https://kevoharvey.github.io/AlanaOS/) | Ten tasks shared between two workers with three threads each, plus an interactive task menu |
+
+The pages are simulations that follow the C code. They don't run the C programs themselves.
+
+The site is plain HTML, CSS and JavaScript in [`website/`](website), so you can also open `website/index.html` directly. Pushing a change in that folder to `main` updates the live site.
 
 ---
 
 ## 🚀 Features
 
-* 🌱 **Child process creation with `fork()`**
-* ⚙️ **Command execution with `execvp()`**
-* 👀 **Non-blocking monitoring with `waitpid()` and `WNOHANG`**
-* 📨 **Task requests and results exchanged through pipes (IPC)**
-* 🚦 **Detection of completed, failed, and terminated tasks**
-* 📋 **Final report with task counts**
-* 🖥️ **Interactive menu for choosing tasks**
-* 🧮 **Sum, factorial, word count, and process list tasks**
-* 🧹 **Finished children collected so no zombies are left**
-* 🛡️ **Input validation for menu choices and numbers**
+* 🌱 **Processes created with `fork()` and replaced with `execvp()`**
+* 👀 **Exit codes and signals collected with `waitpid()`, so no zombies are left**
+* 📋 **A record for each process: PID, parent PID, status, exit code and signal**
+* 📦 **A ten-slot first in, first out task queue in shared memory**
+* 🧵 **Several worker threads in each worker process**
+* 🔒 **Mutexes, semaphores and condition variables to keep shared data safe**
+* 📨 **Results sent back to the parent through pipes**
+* ✅ **A final check for missing or duplicate results**
+* 🖥️ **An interactive menu for sum, factorial, word count and process list tasks**
 
 ---
 
 ## 🧩 Programs
 
-### Batch Monitor ⭐
+### Final Program: Mini OS ⭐
+
+The parent starts two worker processes with three threads each, then adds ten tasks to the shared queue. The threads take tasks, square the numbers, and send the results back through pipes. The parent checks every result, collects both workers, and prints `PASSED` if everything adds up.
+
+```text
+Parent ── tasks ───▶ Shared queue (10 slots)
+  ▲                    │
+  │                    ├──▶ Worker 1 (3 threads) ──┐
+  │                    └──▶ Worker 2 (3 threads) ──┤
+  │                                                │
+  └──────────── results through pipes ─────────────┘
+```
+
+Details: [final integration documentation](Final_Integration/docs/final_integration_documentation.md)
+
+### Phase 1: Processes
+
+| Program | What it shows |
+| --- | --- |
+| [Task 01](Phase_1/Tasks/task_01_process_creation.c) | Creating child processes with `fork()` |
+| [Task 02](Phase_1/Tasks/task_02_process_execution.c) | Running another program with `execvp()` |
+| [Task 03](Phase_1/Tasks/task_03_process_synchronization.c) | Waiting for children with `waitpid()` |
+| [Task 04](Phase_1/Tasks/task_04_process_tracking.c) | Keeping a status record for each process |
+| [Phase 1 integrated](Phase_1/phase1_integrated.c) | All of the above: one child succeeds, one returns an error, one is ended by a signal, and one asks for a program that doesn't exist |
+
+Details: [Phase 1 documentation](Phase_1/docs/phase1_documentation.md)
+
+### Phase 2: Threads and Shared Work
+
+| Program | What it shows |
+| --- | --- |
+| [Task 01](Phase_2/Tasks/task_01_shared_task_queue.c) | A first in, first out task queue |
+| [Task 02](Phase_2/Tasks/task_02_ipc_communication.c) | Sending tasks and results through pipes |
+| [Task 03](Phase_2/Tasks/task_03_worker_threads.c) | Running tasks in worker threads |
+| [Task 04](Phase_2/Tasks/task_04_mutex_semaphore.c) | Protecting shared data with a mutex and a semaphore |
+| [Task 05](Phase_2/Tasks/task_05_worker_synchronization.c) | Several threads sharing one queue safely |
+| [Phase 2 integrated](Phase_2/phase2_integrated.c) | All of the above: two worker processes with two threads each share one queue |
+
+Details: [Phase 2 code documentation](Phase_2/docs/phase2_code_documentation.md)
+
+### Demos
+
+These smaller programs each show one idea on their own. The three below are the main ones.
+
+#### Batch Monitor
 
 Starts three tasks, checks on them every 0.2 seconds, and prints a final report.
 
@@ -50,7 +110,9 @@ Starts three tasks, checks on them every 0.2 seconds, and prints a final report.
 | **2** | `sh -c "exit 1"` | Failed (exit code `1`) |
 | **3** | `sh -c "kill -TERM $$"` | Terminated (signal `SIGTERM`) |
 
-### Interactive Menu
+> ⚠️ **Note:** One task fails and one is terminated on purpose, so this program's exit code of `1` is expected.
+
+#### Interactive Menu
 
 Creates a new worker (child) process for every task you choose, and exchanges task information with it through pipes:
 
@@ -63,13 +125,13 @@ Creates a new worker (child) process for every task you choose, and exchanges ta
 
 Each worker has its own request pipe and result pipe. The parent sends the task and its input through the request pipe. The worker runs the task and sends the result back through the result pipe. The menu comes back without waiting for the worker to finish. Each time the menu is shown, the parent collects the workers that have finished, reads each one's result, and prints its exit code.
 
-### Task Monitor
+#### Task Monitor
 
 Starts two child processes, one that succeeds and one that fails, and prints the status of each.
 
 ---
 
-## ⌨️ Menu Inputs
+## ⌨️ Interactive Menu Inputs
 
 | Option | Task | Accepted Input | Example | Result |
 | --- | --- | --- | --- | --- |
@@ -83,49 +145,43 @@ Up to **64 child processes** can be running at the same time.
 
 ---
 
-## 🔬 Process Workflow
+## 🔬 How the Final Program Works
 
 ```text
-Parent Process Starts
+Parent Creates the Shared Queue, Semaphores and Pipes
      ↓
-Task Selected
+Two Workers Created with fork() and execvp()
      ↓
-Child Created with fork()
+Each Worker Starts Three Threads
      ↓
-Task Sent to Child Through a Pipe (Interactive Menu)
+Parent Adds Ten Tasks to the Queue
      ↓
-Child Runs the Task
+Threads Take Tasks and Compute Results
      ↓
-Result Sent to Parent Through a Pipe (Interactive Menu)
+Results Sent to Parent Through Pipes
      ↓
-Child Exits or Is Terminated
+Threads Exit and Are Joined
      ↓
-Parent Collects Status with waitpid()
+Parent Collects Both Workers with waitpid()
      ↓
-Result Reported
+Results Checked and Summary Printed
 ```
+
+The worker threads start while the parent is adding tasks, so these steps overlap and the order of some lines changes from run to run.
 
 ---
 
 ## 🛠️ Technology Stack
 
-### Programming Language
-
-* C (C11)
-
-### System Calls
-
-* `fork()`
-* `execvp()`
-* `waitpid()`
-* `getpid()` and `getppid()`
-* `pipe()`, `read()`, `write()` and `close()`
-
-### Development
-
-* GCC
-* Git
-* GitHub
+| Area | Used |
+| --- | --- |
+| **Language** | C (C11) |
+| **Processes** | `fork()`, `execvp()`, `waitpid()`, `getpid()`, `getppid()` |
+| **Communication** | `pipe()`, `read()`, `write()`, `shm_open()`, `mmap()` |
+| **Threads** | `pthread_create()`, `pthread_join()` |
+| **Synchronization** | Mutexes, condition variables, named semaphores (`sem_open()`) |
+| **Website** | HTML, CSS, JavaScript, GitHub Pages |
+| **Tools** | GCC, Make, Git, GitHub Actions |
 
 ---
 
@@ -135,6 +191,7 @@ Before running the programs, make sure you have:
 
 * Linux or macOS
 * GCC
+* Make
 * Git
 
 ### Linux (Ubuntu / Debian)
@@ -181,63 +238,93 @@ bin/
 └── demos/    alanaos, child_process_tasks, task_monitoring, sync_workers, worker_threads
 ```
 
-Run any of them directly, for example `./bin/phase2/phase2_integrated`. Other targets:
-
 | Command | What it does |
 | --- | --- |
 | `make phase1` / `make phase2` / `make final` / `make demos` | Build one group only |
-| `make test` | Run every Phase 1, Phase 2 and final program and print PASS/FAIL for each |
+| `make test` | Run every Phase 1, Phase 2 and final program and print PASS or FAIL for each |
 | `make clean` | Delete `bin/` |
-
-To compile a single program by hand instead, use the commands below.
-
-### Compile the Programs Individually
-
-Run these commands from the `AlanaOS` folder.
-
-**Batch Monitor**
-
-```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic src/batch_monitor/main.c src/batch_monitor/process_execution.c -o alanaos
-```
-
-**Interactive Menu**
-
-```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic src/interactive_demo/child_process_tasks.c -o child_process_tasks
-```
-
-**Task Monitor**
-
-```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic src/task_monitoring/task_monitoring.c -o task_monitoring
-```
 
 ### 3️⃣ Run a Program
 
-**Batch Monitor**
+Run these from the `AlanaOS` folder.
+
+**Final program**
 
 ```bash
-./alanaos
+./bin/final/mini_os
+```
+
+**Phase 1**
+
+```bash
+./bin/phase1/phase1_integrated
+```
+
+**Phase 2**
+
+```bash
+./bin/phase2/phase2_integrated
 ```
 
 **Interactive Menu**
 
 ```bash
-./child_process_tasks
+./bin/demos/child_process_tasks
+```
+
+**Batch Monitor**
+
+```bash
+./bin/demos/alanaos
 ```
 
 **Task Monitor**
 
 ```bash
-./task_monitoring
+./bin/demos/task_monitoring
 ```
+
+### Compile Without `make`
+
+Any program can also be compiled by hand. For example, the final program:
+
+```bash
+gcc -std=c11 -Wall -Wextra -Wpedantic Final_Integration/mini_os.c -o Final_Integration/mini_os -pthread
+```
+
+On older Linux systems, add `-lrt` at the end if the linker can't find `shm_open`.
 
 ---
 
 ## 📊 Sample Output
 
 Process IDs change on every run, and the order of some lines may differ.
+
+### Final Program
+
+```text
+=== AlanaOS Mini OS Task Manager ===
+[Main] Worker process 1 started: PID 6562, PPID 6561.
+[Child 1] PID 6562, PPID 6561; execvp() worker mode.
+[Main] Worker process 2 started: PID 6563, PPID 6561.
+[Main] Submitted task 1 (square task 1).
+...
+[Worker thread 3 | PID 6562] Processing task 2.
+...
+[Result] Task 2 | Worker PID 6562 | Thread 3 | Result 1000004000004 | COMPLETED
+...
+
+=== Final Integration Summary ===
+Tasks submitted: 10
+Tasks completed: 10
+Results received through pipes: 10
+Duplicate results: 0 | Missing task IDs: 0
+Worker 1: PID 6562 | PPID 6561 | Status COMPLETED | Exit code 0 | Signal 0 | Collected YES
+Worker 2: PID 6563 | PPID 6561 | Status COMPLETED | Exit code 0 | Signal 0 | Collected YES
+Worker threads created: 6/6 | joined: 6/6
+Queue empty: YES
+Overall system status: PASSED
+```
 
 ### Batch Monitor
 
@@ -311,7 +398,7 @@ Child 4202: replacing itself with 'ps' using execvp().
 Parent 4200 collected child 4202 (task 2, PROCESS_LIST): COMPLETED, exit code 0.
 ```
 
-A full session is in [`docs/expected_output.txt`](docs/expected_output.txt).
+A full Interactive Menu session is in [`docs/expected_output.txt`](docs/expected_output.txt).
 
 ---
 
@@ -328,7 +415,7 @@ git pull origin main
 ### After making changes
 
 ```bash
-git add README.md src include data docs
+git add .
 ```
 
 ```bash
@@ -346,38 +433,47 @@ git push origin main
 ```text
 AlanaOS/
 │
-├── data/
-│   └── word_count_sample.txt
+├── Phase_1/
+│   ├── Tasks/                   task_01 to task_04
+│   ├── docs/
+│   └── phase1_integrated.c
 │
-├── docs/
-│   ├── code_documentation.md
-│   ├── expected_output.txt
-│   └── interactive_demo.md
+├── Phase_2/
+│   ├── Tasks/                   task_01 to task_05
+│   ├── docs/
+│   └── phase2_integrated.c
 │
-├── include/
-│   └── process_execution.h
+├── Final_Integration/
+│   ├── docs/
+│   └── mini_os.c                the final program
 │
-├── src/
+├── src/                         demo programs
 │   ├── batch_monitor/
 │   ├── interactive_demo/
+│   ├── synchronization/
 │   ├── task_monitoring/
-│   │
-│   └── synchronization/                <-- NEW
-│       └── sync_workers.c
+│   ├── Shared_Task_Queue.zip
+│   └── worker_threads.c
 │
-├── bin/                                (created by make, not committed)
-├── .gitignore
+├── website/                     interactive website
+│   ├── index.html
+│   ├── phase1.html
+│   ├── phase2.html
+│   └── ...                      styles and scripts
+│
+├── .github/workflows/pages.yml  publishes the website
+├── data/                        sample text files
+├── docs/                        demo documentation and sample output
+├── include/
+├── bin/                         created by make, not committed
 ├── Makefile
-├── PROCESS_MANAGEMENT.md
-├── README.md
-├── Shared_Task_Queue.zip
-└── worker_threads.c
+└── README.md
 ```
 
 ---
 
 ## 🪨 Project Vision
 
-AlanaOS turns operating system ideas into small programs you can run, read, and change. Each one focuses on what happens between a parent process and its children.
+AlanaOS turns operating system ideas into small programs you can run, read, and change. They start with one parent and one child, and end with processes and threads sharing work safely.
 
 ---
