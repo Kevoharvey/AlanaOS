@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AlanaOS Phase 2: threads, a shared queue and pipes</title>
+  <meta name="description" content="Watch four threads in two processes share one queue, sleep when it is empty, and wake when work arrives.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 18C3 9 10 4 18 5s12 8 10 14-8 9-14 8S5 24 4 18z' fill='%2324433B'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Dela+Gothic+One&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header wrap">
+    <a class="wordmark" href="index.html">AlanaOS</a>
+    <nav aria-label="Pages">
+      <a href="phase1.html">Phase 1</a>
+      <a href="phase2.html" aria-current="page">Phase 2</a>
+      <a href="index.html">Final program</a>
+      <a href="https://github.com/Kevoharvey/AlanaOS">Source</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-text">
+        <h1 id="hero-title">Threads sleep until work arrives</h1>
+        <p>Phase 2 adds threads. Two worker processes with two threads each share one queue in memory. A thread that finds the queue empty goes to sleep, and the parent wakes it when there is a new task.</p>
+      </div>
+
+      <div class="board" id="board">
+        <div class="console">
+          <div class="controls">
+            <button type="button" class="btn btn-main" id="run">Run</button>
+            <button type="button" class="btn" id="step">Next step</button>
+            <button type="button" class="btn" id="reset">Start over</button>
+            <div class="speed">
+              <label for="speed">Speed</label>
+              <input type="range" id="speed" min="0" max="8" step="1" value="3">
+              <output id="speed-value" for="speed">1x</output>
+            </div>
+          </div>
+          <div class="narration" id="narration" aria-live="polite">
+            <p id="say"></p>
+            <code id="call"></code>
+          </div>
+        </div>
+
+        <div class="machine">
+          <section class="parent" aria-labelledby="parent-title">
+            <h2 id="parent-title">Parent</h2>
+            <p class="meta" id="parent-meta"></p>
+            <ol class="tray" id="tray"></ol>
+          </section>
+
+          <section class="queue" aria-labelledby="queue-title">
+            <h2 id="queue-title">Shared queue</h2>
+            <p class="meta">Shared memory, first in, first out</p>
+            <div class="ring" id="ring">
+              <span class="marker" id="front">front</span>
+              <span class="marker" id="rear">rear</span>
+              <div class="lock" id="lock">
+                <span>Mutex</span>
+                <strong id="lock-holder">free</strong>
+              </div>
+            </div>
+            <dl class="semaphores">
+              <div><dt>available_slots</dt><dd id="sem-slots">10</dd></div>
+              <div><dt>threads asleep</dt><dd id="sleeping">0</dd></div>
+            </dl>
+          </section>
+
+          <div class="workers" id="workers"></div>
+        </div>
+      </div>
+
+
+      <div class="log-block">
+        <div class="log-head">
+          <h2>Terminal output</h2>
+          <p>A simulation in your browser that follows <a href="https://github.com/Kevoharvey/AlanaOS/blob/main/Phase_2/phase2_integrated.c">phase2_integrated.c</a>. Threads are picked at random, so each run differs, just as it does on a real machine.</p>
+        </div>
+        <pre class="log" id="log" tabindex="0" aria-label="Simulated terminal output"></pre>
+      </div>
+      <noscript><p>The demo needs JavaScript. You can still build and run the real program with the commands at the end of this page.</p></noscript>
+    </section>
+
+    <section class="band" aria-labelledby="watch-title">
+      <div class="wrap">
+        <h2 id="watch-title">What to watch for</h2>
+        <dl class="watch">
+          <div>
+            <dt>Sleeping costs nothing</dt>
+            <dd>A thread that finds no work waits on a condition variable instead of checking again and again. It lets go of the mutex while it sleeps.</dd>
+          </div>
+          <div>
+            <dt>Waking up is not a promise</dt>
+            <dd>Another thread can take the task first. That is why each thread checks the queue again after it wakes, and may go back to sleep.</dd>
+          </div>
+          <div>
+            <dt>The final program waits differently</dt>
+            <dd>It runs three threads per worker and replaces the condition variable with a second semaphore, <a href="index.html">available_tasks</a>.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="build" aria-labelledby="build-title">
+      <div class="wrap build-grid">
+        <div>
+          <h2 id="build-title">Build Phase 2</h2>
+          <p>You need Linux or macOS with <code>git</code>, <code>make</code> and a C compiler.</p>
+          <div class="commands">
+            <pre id="commands">git clone https://github.com/Kevoharvey/AlanaOS.git
+cd AlanaOS
+make phase2
+./bin/phase2/phase2_integrated</pre>
+            <button type="button" class="btn" id="copy">Copy commands</button>
+          </div>
+        </div>
+
+        <div>
+          <h2>Read one piece at a time</h2>
+          <p>Phase 2 brings together ideas from five smaller programs.</p>
+          <dl class="pieces" id="pieces" data-phases="2"></dl>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script src="queue-demo.js"></script>
+  <script src="phase2.js"></script>
+</body>
+</html>

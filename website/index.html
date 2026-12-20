@@ -15,11 +15,11 @@
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="site-header wrap">
-    <a class="wordmark" href="#main">AlanaOS</a>
-    <nav aria-label="Sections">
-      <a href="#tasks">Try a task</a>
-      <a href="#exits">Exit states</a>
-      <a href="#build">Build it</a>
+    <a class="wordmark" href="index.html">AlanaOS</a>
+    <nav aria-label="Pages">
+      <a href="phase1.html">Phase 1</a>
+      <a href="phase2.html">Phase 2</a>
+      <a href="index.html" aria-current="page">Final program</a>
       <a href="https://github.com/Kevoharvey/AlanaOS">Source</a>
     </nav>
   </header>
@@ -174,13 +174,16 @@ make
 
         <div>
           <h2>Read one piece at a time</h2>
-          <p>Each idea in the final program also has its own small program.</p>
-          <dl class="pieces" id="pieces"></dl>
+          <p>The final program grew out of two phases. <a href="phase1.html">Phase 1</a> creates and collects processes, and <a href="phase2.html">Phase 2</a> adds threads and the shared queue. Each task in them is a small program of its own.</p>
+          <dl class="pieces" id="pieces" data-phases="1 2"></dl>
         </div>
       </div>
     </section>
   </main>
 
-  <script src="script.js"></script>
+  <script src="common.js"></script>
+  <script src="queue-demo.js"></script>
+  <script src="mini-os.js"></script>
+  <script src="menu.js"></script>
 </body>
 </html>

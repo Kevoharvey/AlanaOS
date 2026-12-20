@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AlanaOS Phase 1: creating and collecting processes</title>
+  <meta name="description" content="Watch a parent process create four children, and see how each one ends and is collected.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 18C3 9 10 4 18 5s12 8 10 14-8 9-14 8S5 24 4 18z' fill='%2324433B'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Dela+Gothic+One&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header wrap">
+    <a class="wordmark" href="index.html">AlanaOS</a>
+    <nav aria-label="Pages">
+      <a href="phase1.html" aria-current="page">Phase 1</a>
+      <a href="phase2.html">Phase 2</a>
+      <a href="index.html">Final program</a>
+      <a href="https://github.com/Kevoharvey/AlanaOS">Source</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-text">
+        <h1 id="hero-title">Four children, three endings</h1>
+        <p>Phase 1 is about processes. A parent creates four children, lets each one end differently, and collects every one. The stones show what really happens. The records show what the parent knows.</p>
+      </div>
+
+      <div class="board" id="board">
+        <div class="console">
+          <div class="controls">
+            <button type="button" class="btn btn-main" id="run">Run</button>
+            <button type="button" class="btn" id="step">Next step</button>
+            <button type="button" class="btn" id="reset">Start over</button>
+            <div class="speed">
+              <label for="speed">Speed</label>
+              <input type="range" id="speed" min="0" max="8" step="1" value="3">
+              <output id="speed-value" for="speed">1x</output>
+            </div>
+          </div>
+          <div class="narration" id="narration" aria-live="polite">
+            <p id="say"></p>
+            <code id="call"></code>
+          </div>
+        </div>
+
+        <section aria-labelledby="parent-title">
+          <h2 id="parent-title">Parent</h2>
+          <p class="meta" id="parent-meta"></p>
+          <div class="lanes" id="lanes"></div>
+        </section>
+      </div>
+
+      <div class="log-block">
+        <div class="log-head">
+          <h2>Terminal output</h2>
+          <p>A simulation in your browser that follows <a href="https://github.com/Kevoharvey/AlanaOS/blob/main/Phase_1/phase1_integrated.c">phase1_integrated.c</a>. The children run at the same time, so the order of their steps changes from run to run.</p>
+        </div>
+        <pre class="log" id="log" tabindex="0" aria-label="Simulated terminal output"></pre>
+      </div>
+      <noscript><p>The demo needs JavaScript. You can still build and run the real program with the commands at the end of this page.</p></noscript>
+    </section>
+
+    <section class="band" aria-labelledby="watch-title">
+      <div class="wrap">
+        <h2 id="watch-title">What to watch for</h2>
+        <dl class="watch">
+          <div>
+            <dt>The PID stays the same</dt>
+            <dd>When a stone changes colour, <code>execvp()</code> has replaced the child’s program. It is still the same process, with the same PID.</dd>
+          </div>
+          <div>
+            <dt>Zombies are waiting, not running</dt>
+            <dd>Tasks 2 to 4 end almost at once, but the parent is busy waiting for task 1. Until the parent collects them, they stay as zombies.</dd>
+          </div>
+          <div>
+            <dt>There are two ways to ask</dt>
+            <dd>With <code>WNOHANG</code>, <code>waitpid()</code> answers straight away. Without it, the parent stops until that child ends.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="build" aria-labelledby="build-title">
+      <div class="wrap build-grid">
+        <div>
+          <h2 id="build-title">Build Phase 1</h2>
+          <p>You need Linux or macOS with <code>git</code>, <code>make</code> and a C compiler.</p>
+          <div class="commands">
+            <pre id="commands">git clone https://github.com/Kevoharvey/AlanaOS.git
+cd AlanaOS
+make phase1
+./bin/phase1/phase1_integrated</pre>
+            <button type="button" class="btn" id="copy">Copy commands</button>
+          </div>
+        </div>
+
+        <div>
+          <h2>Read one piece at a time</h2>
+          <p>Phase 1 brings together four smaller programs.</p>
+          <dl class="pieces" id="pieces" data-phases="1"></dl>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script src="phase1.js"></script>
+</body>
+</html>

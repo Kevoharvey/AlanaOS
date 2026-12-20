@@ -1,4 +1,5 @@
-/* Lapis always means worker 1 and citrine always means worker 2. */
+/* On the queue boards, lapis means worker 1 and citrine means worker 2.
+   On the Phase 1 board, lapis means a child running its own program. */
 :root {
   --soapstone: #c7d4cc;
   --soapstone-light: #e3ebe5;
@@ -60,6 +61,7 @@ a:hover { text-decoration-thickness: 2px; }
 .site-header nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
 .site-header nav a { padding-block: 0.25rem; text-decoration: none; }
 .site-header nav a:hover { text-decoration: underline; }
+.site-header nav [aria-current] { font-weight: 700; text-decoration: underline; text-decoration-thickness: 3px; }
 
 /* Buttons */
 .btn {
@@ -167,10 +169,12 @@ a:hover { text-decoration-thickness: 2px; }
 .worker h2 { display: flex; align-items: center; gap: 0.6rem; }
 .worker h2::before { content: ""; width: 1.1rem; height: 1rem; border-radius: 55% 45% 50% 50%; background: var(--own); box-shadow: 0 0 0 1.5px var(--quartz); }
 .worker.absent h2, .worker.absent .threads, .worker.absent .pipe-wrap { opacity: 0.45; }
-.threads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.75rem; }
+.threads { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; margin-top: 0.75rem; }
 .thread { display: grid; justify-items: center; text-align: center; font-size: 0.95rem; line-height: 1.3; }
 .thread .pit { margin-bottom: 0.35rem; }
 .thread .state { color: var(--on-board-soft); }
+.thread.asleep .pit { opacity: 0.35; }
+.thread.asleep .state { font-style: italic; }
 .pipe-wrap { margin-top: 0.75rem; }
 .pipe-wrap > span { display: block; margin-bottom: 0.25rem; color: var(--on-board-soft); font-size: 0.95rem; }
 .pipe { display: grid; grid-template-columns: repeat(10, 1fr); height: 34px; padding-inline: 6px; border-radius: 17px; background: var(--pit); box-shadow: inset 0 3px 5px rgb(0 0 0 / 0.45); }
@@ -196,6 +200,24 @@ a:hover { text-decoration-thickness: 2px; }
 .stone.one { background: var(--lapis); color: #fff; box-shadow: 0 0 0 1.5px var(--quartz); }
 .stone.two { background: var(--citrine); box-shadow: 0 0 0 1.5px var(--quartz); }
 .no-motion .stone, .no-motion .marker { transition: none; }
+
+/* Phase 1: one lane per child, from left to right through its life */
+.board:has(.lanes) { --stone: 46px; }
+.lanes { display: grid; gap: 0.6rem; margin-top: 1rem; }
+.lane, .lane-head { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr) 11.5rem; align-items: center; gap: 1rem; }
+.lane-head { color: var(--on-board-soft); line-height: 1.2; }
+.lane-stages, .lane-track { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); justify-items: center; text-align: center; }
+.lane-info, .lane-record { display: grid; line-height: 1.35; }
+.lane-track { position: relative; }
+.lane-track::before { content: ""; position: absolute; left: 10%; right: 10%; top: calc(50% - 4px); height: 8px; background: var(--pit); }
+.lane-track .pit { position: relative; }
+.stone svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
+.stone path { display: none; fill: none; stroke: var(--pit); stroke-linejoin: bevel; }
+.stone.program { background: var(--lapis); color: #fff; box-shadow: 0 0 0 1.5px var(--quartz); }
+.stone.failed { padding-right: 9px; }
+.stone.failed .chip { display: block; stroke-width: 2.5; }
+.stone.killed { padding-right: 13px; box-shadow: none; }
+.stone.killed .split { display: block; stroke-width: 5; }
 
 /* Logs */
 .log-block { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); gap: 1rem 2.5rem; margin-top: 2rem; }
@@ -247,6 +269,10 @@ form .btn { margin-top: 1.5rem; }
 .answer-value { font: 400 clamp(1.5rem, 3vw, 2.4rem)/1.2 var(--display); overflow-wrap: anywhere; }
 .log-short { height: auto; min-height: 15rem; max-height: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* What to watch for */
+.watch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; margin-top: 2rem; }
+.watch dt { margin-bottom: 0.4rem; font-size: 1.2rem; font-weight: 700; line-height: 1.3; }
+
 /* Exit states */
 .exits { padding-block: 5rem; }
 .section-text { max-width: 44rem; }
@@ -274,11 +300,17 @@ form .btn { margin-top: 1.5rem; }
   .machine { grid-template-columns: 215px minmax(0, 1fr); gap: 2rem; }
   .workers { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .console { flex-direction: column; align-items: flex-start; }
+  .lane { grid-template-columns: minmax(0, 1fr) auto; gap: 0.35rem 1rem; }
+  .lane-track { grid-area: 2 / 1 / auto / -1; }
+  .lane-record { text-align: right; }
+  .lane-head { grid-template-columns: minmax(0, 1fr); }
+  .lane-head > span { display: none; }
+  .lanes { gap: 1.1rem; }
 }
 
 @media (max-width: 760px) {
   :root { --stone: 32px; }
-  .tasks, .endings, .build-grid, .log-block { grid-template-columns: minmax(0, 1fr); }
+  .tasks, .endings, .watch, .build-grid, .log-block { grid-template-columns: minmax(0, 1fr); }
   .hero { padding-bottom: 3.5rem; }
   .band, .exits, .build { padding-block: 3.5rem; }
   .board { margin-inline: -0.75rem; border-radius: 32px 28px 34px 26px; }
@@ -304,6 +336,9 @@ form .btn { margin-top: 1.5rem; }
   .threads { gap: 0.1rem; }
   .thread { font-size: 0.85rem; }
   .pipe { height: 26px; }
+  .board:has(.lanes) { --stone: 38px; }
+  .lane-head { font-size: 0.8rem; }
+  .site-header nav { column-gap: 1rem; }
   .pieces > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 
