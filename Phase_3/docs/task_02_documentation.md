@@ -1,7 +1,7 @@
 # Phase 3 – Task 02: Memory Allocation Tracking
 
 <!-- Document task_02_memory_allocation.c here. -->
-## Phase 3 - Memory Allocation Tracker
+## Memory Allocation Tracker
 
 The AlanaOS memory tracker records how many bytes the program allocates and frees for task copies. It also reports the highest number of bytes in use at one time and how many bytes remain allocated when the program ends.
 
