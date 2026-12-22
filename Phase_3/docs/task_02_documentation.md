@@ -1,9 +1,8 @@
 # Phase 3 – Task 02: Memory Allocation Tracking
 
-<!-- Document task_02_memory_allocation.c here. -->
 The AlanaOS memory tracker records how many bytes the program allocates and frees for task copies. It also reports the highest number of bytes in use at one time and how many bytes remain allocated when the program ends.
 
-The standalone program in `memory_tracker.c` runs 10 tasks in sequence. Each task squares a number. The tracker counts only the memory requested for the task copies.
+The standalone program in `task_02_memory_allocation.c` runs 10 tasks in sequence. Each task squares a number. The tracker counts only the memory requested for the task copies.
 
 ### Data structures
 
@@ -28,11 +27,11 @@ The standalone program in `memory_tracker.c` runs 10 tasks in sequence. Each tas
 
 ### How to run
 
-Open a terminal in the folder containing `memory_tracker.c` and run these commands on Linux.
+From the project root:
 
 ```bash
-gcc -std=c11 -Wall -Wextra -Wpedantic memory_tracker.c -o memory_tracker
-./memory_tracker
+make bin/phase3/task_02_memory_allocation
+./bin/phase3/task_02_memory_allocation
 ```
 
 ### Example output
