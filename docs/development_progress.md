@@ -15,4 +15,8 @@ Stage 0 audit and Stage 1 directory creation are complete (2026-12-17). Phase 1 
 | P2-04 | Mutex and Semaphore | NOT STARTED | `Phase_2/Tasks/task_04_mutex_semaphore.c` | `Phase_2/docs/task_04_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |
 | P2-05 | Worker Synchronization | NOT STARTED | `Phase_2/Tasks/task_05_worker_synchronization.c` | `Phase_2/docs/task_05_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |
 | P2-INT | Phase 2 Integration | NOT STARTED | `Phase_2/phase2_integrated.c` | `Phase_2/docs/phase2_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |
+| P3-01 | Task Scheduling | NOT STARTED | `Phase_3/Tasks/task_01_task_scheduling.c` | `Phase_3/docs/task_01_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |
+| P3-02 | Memory Allocation Tracking | NOT STARTED | `Phase_3/Tasks/task_02_memory_allocation.c` | `Phase_3/docs/task_02_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |
+| P3-03 | Page Replacement Simulator | NOT STARTED | `Phase_3/Tasks/task_03_page_replacement.c` | `Phase_3/docs/task_03_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |
+| P3-04 | File Storage | NOT STARTED | `Phase_3/Tasks/task_04_file_storage.c` | `Phase_3/docs/task_04_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |
 | FINAL | Final Integration | NOT STARTED | `Final_Integration/mini_os.c` | `Final_Integration/docs/integration_documentation.md` | NOT STARTED | NOT STARTED | NOT STARTED |

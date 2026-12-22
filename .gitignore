@@ -29,3 +29,6 @@ a.out
 *.exe
 build/
 bin/
+
+# Files written by Phase 3 Task 04
+/data/phase3_*.txt

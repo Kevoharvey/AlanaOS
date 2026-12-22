@@ -20,6 +20,12 @@ PHASE2 := $(BIN)/phase2/task_01_shared_task_queue \
           $(BIN)/phase2/task_05_worker_synchronization \
           $(BIN)/phase2/phase2_integrated
 
+# Phase 3 files are empty templates. Add phase3 to `all` and $(PHASE3) to `test` once they are written.
+PHASE3 := $(BIN)/phase3/task_01_task_scheduling \
+          $(BIN)/phase3/task_02_memory_allocation \
+          $(BIN)/phase3/task_03_page_replacement \
+          $(BIN)/phase3/task_04_file_storage
+
 FINAL := $(BIN)/final/mini_os
 
 DEMOS := $(BIN)/demos/alanaos \
@@ -28,12 +34,13 @@ DEMOS := $(BIN)/demos/alanaos \
          $(BIN)/demos/sync_workers \
          $(BIN)/demos/worker_threads
 
-.PHONY: all phase1 phase2 final demos test clean
+.PHONY: all phase1 phase2 phase3 final demos test clean
 
 all: phase1 phase2 final demos
 
 phase1: $(PHASE1)
 phase2: $(PHASE2)
+phase3: $(PHASE3)
 final: $(FINAL)
 demos: $(DEMOS)
 
@@ -50,6 +57,10 @@ $(BIN)/phase2/%: Phase_2/Tasks/%.c
 	$(CC) $(CFLAGS) $< -o $@ $(LDLIBS)
 
 $(BIN)/phase2/phase2_integrated: Phase_2/phase2_integrated.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $< -o $@ $(LDLIBS)
+
+$(BIN)/phase3/%: Phase_3/Tasks/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $< -o $@ $(LDLIBS)
 
