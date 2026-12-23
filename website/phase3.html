@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AlanaOS Phase 3: task scheduling</title>
+  <meta name="description" content="Watch FCFS, SJF and Round Robin share one CPU between the same five tasks, and compare how long each task waits.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 18C3 9 10 4 18 5s12 8 10 14-8 9-14 8S5 24 4 18z' fill='%2324433B'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;600&family=Atkinson+Hyperlegible+Next:wght@400;600;700&family=Dela+Gothic+One&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header wrap">
+    <a class="wordmark" href="index.html">AlanaOS</a>
+    <nav aria-label="Pages">
+      <a href="phase1.html">Phase 1</a>
+      <a href="phase2.html">Phase 2</a>
+      <a href="phase3.html" aria-current="page">Phase 3</a>
+      <a href="index.html">Final program</a>
+      <a href="https://github.com/Kevoharvey/AlanaOS">Source</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-text">
+        <h1 id="hero-title">Five tasks, one CPU</h1>
+        <p>Phase 3 starts with scheduling: when several tasks are ready, which one runs next? The same five tasks go through three algorithms here, so you can compare the timelines when all three are done.</p>
+      </div>
+
+      <div class="board" id="board">
+        <div class="console">
+          <div class="controls">
+            <button type="button" class="btn btn-main" id="run">Run</button>
+            <button type="button" class="btn" id="step">Next step</button>
+            <button type="button" class="btn" id="reset">Start over</button>
+            <div class="speed">
+              <label for="speed">Speed</label>
+              <input type="range" id="speed" min="0" max="8" step="1" value="3">
+              <output id="speed-value" for="speed">1x</output>
+            </div>
+          </div>
+          <div class="narration" id="narration" aria-live="polite">
+            <p id="say"></p>
+            <code id="call"></code>
+          </div>
+        </div>
+
+        <h2 id="algorithm"></h2>
+        <p class="meta" id="clock"></p>
+        <div class="zones" id="zones"></div>
+        <div class="timelines" id="timelines"></div>
+      </div>
+
+      <div class="log-block">
+        <div class="log-head">
+          <h2>Terminal output</h2>
+          <p>A simulation in your browser that follows <a href="https://github.com/Kevoharvey/AlanaOS/blob/main/Phase_3/Tasks/task_01_task_scheduling.c">task_01_task_scheduling.c</a>. Nothing here is random, so every run gives the same result.</p>
+        </div>
+        <pre class="log" id="log" tabindex="0" aria-label="Simulated terminal output"></pre>
+      </div>
+      <noscript><p>The demo needs JavaScript. You can still build and run the real program with the commands at the end of this page.</p></noscript>
+    </section>
+
+    <section class="band" aria-labelledby="watch-title">
+      <div class="wrap">
+        <h2 id="watch-title">What to watch for</h2>
+        <dl class="watch">
+          <div>
+            <dt>One long task holds everyone up</dt>
+            <dd>FCFS runs task 1 for 7 time units while four shorter tasks wait behind it. Task 3 needs only 1 unit, but waits 9.</dd>
+          </div>
+          <div>
+            <dt>Shortest first cuts the waiting</dt>
+            <dd>SJF has the lowest average wait, 5.6. The price is paid by task 2, which keeps getting passed over and waits 12.</dd>
+          </div>
+          <div>
+            <dt>Round Robin answers sooner</dt>
+            <dd>Its average wait is 7.0, the same as FCFS. But a task gets its first turn after 2.4 time units on average, not 7.0.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="build" aria-labelledby="build-title">
+      <div class="wrap build-grid">
+        <div>
+          <h2 id="build-title">Build Phase 3</h2>
+          <p>You need Linux or macOS with <code>git</code>, <code>make</code> and a C compiler.</p>
+          <div class="commands">
+            <pre id="commands">git clone https://github.com/Kevoharvey/AlanaOS.git
+cd AlanaOS
+make phase3
+./bin/phase3/task_01_task_scheduling</pre>
+            <button type="button" class="btn" id="copy">Copy commands</button>
+          </div>
+        </div>
+
+        <div>
+          <h2>Read one piece at a time</h2>
+          <p>Phase 3 has four small programs. The demo above follows the first one.</p>
+          <dl class="pieces" id="pieces" data-phases="3"></dl>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="common.js"></script>
+  <script src="phase3.js"></script>
+</body>
+</html>

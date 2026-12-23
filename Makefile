@@ -20,9 +20,10 @@ PHASE2 := $(BIN)/phase2/task_01_shared_task_queue \
           $(BIN)/phase2/task_05_worker_synchronization \
           $(BIN)/phase2/phase2_integrated
 
-# Tasks 01 and 04 are still empty templates. Add them here once they are written.
-PHASE3 := $(BIN)/phase3/task_02_memory_allocation \
-          $(BIN)/phase3/task_03_page_replacement
+PHASE3 := $(BIN)/phase3/task_01_task_scheduling \
+          $(BIN)/phase3/task_02_memory_allocation \
+          $(BIN)/phase3/task_03_page_replacement \
+          $(BIN)/phase3/task_04_file_storage
 
 FINAL := $(BIN)/final/mini_os
 

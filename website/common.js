@@ -175,6 +175,12 @@ const PIECES = {
     ["Mutex, semaphore", "Phase_2/Tasks/task_04_mutex_semaphore.c", "Threads share a counter without losing updates."],
     ["Worker sync", "Phase_2/Tasks/task_05_worker_synchronization.c", "One producer feeds four consumer threads."],
   ],
+  3: [
+    ["Task scheduling", "Phase_3/Tasks/task_01_task_scheduling.c", "FCFS, SJF and Round Robin share one CPU between five tasks."],
+    ["Memory tracking", "Phase_3/Tasks/task_02_memory_allocation.c", "Every malloc() is counted and matched with a free()."],
+    ["Page replacement", "Phase_3/Tasks/task_03_page_replacement.c", "FIFO and LRU choose which page leaves memory."],
+    ["File storage", "Phase_3/Tasks/task_04_file_storage.c", "Task records, logs and results are saved to files."],
+  ],
 };
 
 /* Fills a list marked data-phases="1 2" with links to the task programs. */

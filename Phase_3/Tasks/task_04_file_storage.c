@@ -5,6 +5,11 @@
 
 enum { TASK_COUNT = 10, TASK_NAME_LENGTH = 32 };
 
+/* Relative to the project root, so run the program from there. */
+static const char RECORDS_PATH[] = "data/phase3_task_records.txt";
+static const char LOGS_PATH[] = "data/phase3_execution_logs.txt";
+static const char RESULTS_PATH[] = "data/phase3_task_results.txt";
+
 typedef enum {
     TASK_PENDING,
     TASK_RUNNING,
@@ -61,9 +66,9 @@ static int save_result(FILE *file, const Task *task,
 
 int main(void)
 {
-    FILE *records = fopen("task_records.txt", "a");
-    FILE *logs = fopen("execution_logs.txt", "a");
-    FILE *results = fopen("task_results.txt", "a");
+    FILE *records = fopen(RECORDS_PATH, "a");
+    FILE *logs = fopen(LOGS_PATH, "a");
+    FILE *results = fopen(RESULTS_PATH, "a");
     int completed = 0, failed = 0, success = 1;
 
     if (records == NULL || logs == NULL || results == NULL) {
@@ -131,15 +136,15 @@ int main(void)
 
 cleanup:
     if (records != NULL && fclose(records) != 0) {
-        perror("Error closing task_records.txt");
+        perror(RECORDS_PATH);
         success = 0;
     }
     if (logs != NULL && fclose(logs) != 0) {
-        perror("Error closing execution_logs.txt");
+        perror(LOGS_PATH);
         success = 0;
     }
     if (results != NULL && fclose(results) != 0) {
-        perror("Error closing task_results.txt");
+        perror(RESULTS_PATH);
         success = 0;
     }
 

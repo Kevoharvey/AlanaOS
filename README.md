@@ -32,6 +32,7 @@ The website shows each part as a board you can run, step through, and speed up o
 | --- | --- |
 | [Phase 1](https://kevoharvey.github.io/AlanaOS/phase1.html) | Four child processes, from creation to collection, next to what the parent has on record |
 | [Phase 2](https://kevoharvey.github.io/AlanaOS/phase2.html) | Two workers with two threads each, sleeping when the queue is empty and waking when work arrives |
+| [Phase 3](https://kevoharvey.github.io/AlanaOS/phase3.html) | Five tasks sharing one CPU under FCFS, SJF and Round Robin, with the three timelines side by side |
 | [Final program](https://kevoharvey.github.io/AlanaOS/) | Ten tasks shared between two workers with three threads each, plus an interactive task menu |
 
 The pages are simulations that follow the C code. They don't run the C programs themselves.
