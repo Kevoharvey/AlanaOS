@@ -7,6 +7,7 @@
 
 const QUANTUM = 2;
 const ALGORITHMS = ["FCFS", "SJF", "Round Robin"];
+const TYPES = ["Non-preemptive", "Non-preemptive", "Preemptive"];
 const ZONES = ["Not here yet", "Ready queue", "CPU", "Finished"];
 const PHASE3_TASKS = [
   { id: 1, arrival: 0, burst: 7 },
@@ -38,13 +39,18 @@ const phase3Demo = (() => {
       zones[zone] = pits;
     });
 
-    ALGORITHMS.forEach((name) => {
+    ALGORITHMS.forEach((name, i) => {
       const root = make("div", "timeline");
       const groove = make("div", "groove");
+      const ticks = make("div", "ticks");
+      const bar = make("div", "bar");
+      bar.append(groove, ticks);
       const result = make("span", "meta");
-      root.append(make("strong", "", name), groove, result);
+      const title = make("div");
+      title.append(make("strong", "", name), make("span", "meta", TYPES[i]));
+      root.append(title, bar, result);
       $("timelines").append(root);
-      rows.push({ root, groove, result });
+      rows.push({ root, groove, ticks, result });
     });
 
     PHASE3_TASKS.forEach((task) => stones.push(makeStone(task.id)));
@@ -184,16 +190,26 @@ const phase3Demo = (() => {
     $("clock").textContent = s.running ? `Time ${s.running.from} to ${s.running.to}` : `Time ${s.now}`;
     stones.forEach((stone, i) => stone.classList.toggle("now", Boolean(s.running) && s.running.task.id === i + 1));
 
-    rows.forEach(({ root, groove, result }, i) => {
+    rows.forEach(({ root, groove, ticks, result }, i) => {
       const totals = s.totals[i];
       root.classList.toggle("waiting", i > s.algorithm);
       result.textContent = totals ? `wait ${average(totals.wait)}, response ${average(totals.response)}`
         : s.announced && i === s.algorithm ? "running" : "not run yet";
       groove.replaceChildren(...s.slices[i].map((slice) => {
-        const block = make("span", "slice" + (slice === s.running ? " now" : ""), slice.task.id);
+        const block = make("span", "slice" + (slice === s.running ? " now" : ""));
+        const label = make("strong");
+        label.append(make("span", "", "T"), String(slice.task.id));
+        block.append(label, make("small", "", `${slice.from}–${slice.to}`));
         block.style.left = `${(slice.from / TOTAL_TIME) * 100}%`;
         block.style.width = `${((slice.to - slice.from) / TOTAL_TIME) * 100}%`;
         return block;
+      }));
+      // The times where one task stops and the next one starts.
+      const times = s.slices[i].length ? [0, ...s.slices[i].map((slice) => slice.to)] : [];
+      ticks.replaceChildren(...times.map((time) => {
+        const tick = make("span", "", time);
+        tick.style.left = `${(time / TOTAL_TIME) * 100}%`;
+        return tick;
       }));
     });
   }

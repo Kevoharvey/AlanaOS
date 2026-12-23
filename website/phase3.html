@@ -83,6 +83,23 @@
             <dd>Its average wait is 7.0, the same as FCFS. But a task gets its first turn after 2.4 time units on average, not 7.0.</dd>
           </div>
         </dl>
+
+        <h2 class="second" id="types-title">Preemptive or not, and why</h2>
+        <p>A preemptive scheduler can take the CPU away from a running task. A non-preemptive one waits until the task finishes.</p>
+        <dl class="watch">
+          <div>
+            <dt>FCFS is non-preemptive</dt>
+            <dd>That is how it is defined. Tasks run in arrival order, and nothing interrupts the one that is running. It is the simplest scheduler, so we use it as the baseline.</dd>
+          </div>
+          <div>
+            <dt>SJF is non-preemptive by choice</dt>
+            <dd>It can work either way. We let a started task finish, so the only difference from FCFS is the order. The preemptive version would cut the average wait to 3.6 here, but it has to compare tasks again at every arrival.</dd>
+          </div>
+          <div>
+            <dt>Round Robin is preemptive</dt>
+            <dd>It has to be, because taking the CPU back is the whole idea. We gave each turn 2 time units: short enough that every task starts early, long enough to avoid switching after every unit.</dd>
+          </div>
+        </dl>
       </div>
     </section>
 

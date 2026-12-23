@@ -225,10 +225,18 @@ a:hover { text-decoration-thickness: 2px; }
 .zone ol { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); justify-items: center; }
 .zone.cpu ol { grid-template-columns: minmax(0, 1fr); justify-items: start; }
 .timelines { display: grid; gap: 1.1rem; margin-top: 2rem; }
-.timeline { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 13rem; align-items: center; gap: 0.35rem 1rem; }
+.timeline { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 13rem; align-items: start; line-height: 1.35; gap: 0.35rem 1rem; }
 .timeline.waiting { opacity: 0.55; }
-.groove { position: relative; height: 40px; border-radius: 14px; background: var(--pit); box-shadow: inset 0 3px 5px rgb(0 0 0 / 0.45); }
-.slice { position: absolute; top: 4px; bottom: 4px; display: grid; place-items: center; border: 1px solid var(--pit); border-radius: 9px 8px 10px 7px; background: var(--quartz); color: var(--ink); font: 400 0.95rem/1 var(--display); }
+.timeline > :not(.bar) { display: grid; align-content: center; min-height: 54px; }
+.groove { position: relative; height: 54px; border-radius: 14px; background: var(--pit); box-shadow: inset 0 3px 5px rgb(0 0 0 / 0.45); }
+.slice { position: absolute; top: 4px; bottom: 4px; display: grid; place-content: center; justify-items: center; gap: 4px; container-type: inline-size; border: 1px solid var(--pit); border-radius: 9px 8px 10px 7px; background: var(--quartz); color: var(--ink); font: 400 0.95rem/1 var(--display); }
+.slice strong { font-weight: 400; }
+.slice small { font: 600 0.78rem/1 var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@container (max-width: 42px) { .slice small { font-size: 0.68rem; letter-spacing: -0.02em; } }
+/* Too narrow for the interval: the times under the bar still show it. */
+@container (max-width: 28px) { .slice small, .slice strong span { display: none; } }
+.ticks { position: relative; height: 1.3rem; margin-top: 3px; color: var(--on-board-soft); font-size: 0.85rem; line-height: 1.3rem; font-variant-numeric: tabular-nums; }
+.ticks span { position: absolute; transform: translateX(-50%); }
 .slice.now, .stone.now { background: var(--lapis); color: #fff; }
 .stone.now { box-shadow: 0 0 0 1.5px var(--quartz); }
 
@@ -286,6 +294,9 @@ form .btn { margin-top: 1.5rem; }
 .watch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; margin-top: 2rem; }
 .watch dt { margin-bottom: 0.4rem; font-size: 1.2rem; font-weight: 700; line-height: 1.3; }
 
+.band .second { margin-top: 4rem; }
+.second + p { max-width: 44rem; margin-top: 1rem; }
+
 /* Exit states */
 .exits { padding-block: 5rem; }
 .section-text { max-width: 44rem; }
@@ -320,8 +331,9 @@ form .btn { margin-top: 1.5rem; }
   .lane-head > span { display: none; }
   .lanes { gap: 1.1rem; }
   .zones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .timeline { grid-template-columns: minmax(0, 1fr) auto; }
-  .groove { grid-area: 2 / 1 / auto / -1; }
+  .timeline { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .timeline > :not(.bar) { min-height: 0; }
+  .bar { grid-area: 2 / 1 / auto / -1; }
 }
 
 @media (max-width: 760px) {
